@@ -99,13 +99,13 @@ function loginView(){
 }
 
 // ---------- vista principal ----------
-const TABS = [["ventas","Ventas"],["produccion","Producción"],["mermas","Mermas"],["compras","Compras / Gastos"],["resumen","Resumen"]];
+const TABS = [["ventas","Ventas"],["produccion","Producción"],["mermas","Mermas"],["compras","Compras / Gastos"],["resumen","Resumen"],["importar","Importar"]];
 function appView(){
   $("#app").innerHTML = `<header><div><b>${esc(S.nombreNeg)}</b><small>${esc(S.user.email)} · ${esc(S.rol)}</small></div><button onclick="salir()">Salir</button></header>
-  <nav>${TABS.filter(t=>t[0]!=="resumen"||gestor()).map(t=>`<button data-t="${t[0]}" class="${S.tab===t[0]?"on":""}">${t[1]}</button>`).join("")}</nav>
+  <nav>${TABS.filter(t=>!["resumen","importar"].includes(t[0])||gestor()).map(t=>`<button data-t="${t[0]}" class="${S.tab===t[0]?"on":""}">${t[1]}</button>`).join("")}</nav>
   <main id="main"></main>`;
   document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{S.tab=b.dataset.t; appView();});
-  ({ventas,produccion,mermas,compras,resumen})[S.tab]();
+  ({ventas,produccion,mermas,compras,resumen,importar})[S.tab]();
 }
 const prodOpts = () => `<datalist id="dlp">${S.productos.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>`;
 const insOpts = () => `<datalist id="dli">${S.insumos.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>`;
@@ -208,6 +208,63 @@ async function resumen(){
   fill("#k1",h.data); fill("#k2",m.data);
   document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>exportar(b.dataset.x,mes,fin));
 }
+// ---------- importar desde CSV ----------
+function parseCSV(txt){
+  txt = txt.replace(/^﻿/,"");
+  const first = txt.split(/\r?\n/)[0]; const sep = (first.match(/;/g)||[]).length >= (first.match(/,/g)||[]).length ? ";" : ",";
+  const rows=[]; let row=[], cur="", q=false;
+  for(let i=0;i<txt.length;i++){ const c=txt[i];
+    if(q){ if(c==='"'){ if(txt[i+1]==='"'){cur+='"';i++;} else q=false; } else cur+=c; }
+    else if(c==='"') q=true; else if(c===sep){ row.push(cur); cur=""; }
+    else if(c==="\n"||c==="\r"){ if(c==="\r"&&txt[i+1]==="\n") i++; row.push(cur); cur=""; if(row.some(x=>x!=="")) rows.push(row); row=[]; }
+    else cur+=c; }
+  if(cur!==""||row.length){ row.push(cur); if(row.some(x=>x!=="")) rows.push(row); }
+  return rows;
+}
+const PAGOS = ["efectivo","transbank","transferencia","debe","otro"];
+function importar(){
+  $("#main").innerHTML = `<div class="card"><h2>Importar historial</h2><p class="sub">Sube un archivo CSV de ventas o de producción. Se revisa antes de guardar.</p>
+  <label>Qué vas a importar</label><select id="tp"><option value="ventas">Ventas (fecha; producto; cantidad; total; forma_pago)</option><option value="produccion">Producción (fecha; producto; cantidad)</option></select>
+  <label>Archivo CSV</label><input id="fl" type="file" accept=".csv,text/csv">
+  <div id="pv"></div></div>`;
+  $("#fl").onchange = async e => {
+    const f=e.target.files[0]; if(!f) return;
+    const tipo=$("#tp").value; const rows=parseCSV(await f.text());
+    const head=rows.shift().map(x=>norm(x)); const ix=n=>head.indexOf(n);
+    const need = tipo==="ventas" ? ["fecha","producto","cantidad"] : ["fecha","producto","cantidad"];
+    if(need.some(n=>ix(n)<0)) return $("#pv").innerHTML=`<div class="msg err">Faltan columnas. Se necesitan: ${need.join(", ")}.</div>`;
+    const ok=[], malos=new Map(); let invalidas=0;
+    for(const r of rows){
+      const p=findProd(r[ix("producto")]); const q=parseFloat(String(r[ix("cantidad")]).replace(",","."));
+      const fch=String(r[ix("fecha")]).trim().slice(0,10);
+      if(!p){ malos.set(r[ix("producto")],(malos.get(r[ix("producto")])||0)+1); continue; }
+      if(!(q>0)||!/^20\d\d-\d\d-\d\d$/.test(fch)){ invalidas++; continue; }
+      const fila={ negocio_id:S.negocio, fecha:fch, producto_id:p.id, cantidad:q, origen:"excel" };
+      if(tipo==="ventas"){
+        const t=ix("total")>=0?parseFloat(String(r[ix("total")]).replace(",",".")):NaN; if(!isNaN(t)) fila.total=t;
+        const fp=norm(r[ix("forma_pago")]||""); fila.forma_pago=PAGOS.includes(fp)?fp:"efectivo";
+      }
+      ok.push(fila);
+    }
+    const { count } = await sb.from(tipo).select("id",{count:"exact",head:true}).eq("origen","excel");
+    $("#pv").innerHTML = `<div class="msg ok">Listas para importar: <b>${ok.length.toLocaleString("es-CL")}</b> filas</div>
+      ${invalidas?`<div class="msg err">${invalidas} filas con fecha o cantidad inválida (se omiten)</div>`:""}
+      ${malos.size?`<div class="msg err">Productos que no existen en tu lista (se omiten): ${[...malos].slice(0,8).map(([k,v])=>esc(k)+" ("+v+")").join(", ")}${malos.size>8?"…":""}</div>`:""}
+      ${count>0?`<div class="msg err">Ojo: ya hay ${count.toLocaleString("es-CL")} registros importados antes en ${tipo}. Si importas otra vez se duplicarán.<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="dup" type="checkbox" style="width:auto"> Entiendo, importar igual</label></div>`:""}
+      <button class="btn" id="go" ${ok.length?"":"disabled"}>Importar ${ok.length.toLocaleString("es-CL")} filas</button><div id="pg"></div>`;
+    $("#go").onclick = async () => {
+      if(count>0 && !$("#dup").checked) return toast("Marca la casilla para continuar");
+      $("#go").disabled=true; let hechas=0;
+      for(let i=0;i<ok.length;i+=500){
+        const { error } = await sb.from(tipo).insert(ok.slice(i,i+500));
+        if(error){ $("#pg").innerHTML=`<div class="msg err">Se detuvo en la fila ${i}: ${esc(error.message)}. Ya se guardaron ${hechas}.</div>`; return; }
+        hechas+=Math.min(500,ok.length-i); $("#pg").innerHTML=`<p class="sub">Importando… ${hechas.toLocaleString("es-CL")} de ${ok.length.toLocaleString("es-CL")}</p>`;
+      }
+      $("#pg").innerHTML=`<div class="msg ok">Listo: ${hechas.toLocaleString("es-CL")} filas importadas.</div>`;
+    };
+  };
+}
+
 const COLS = {
   ventas:["fecha","cliente","producto","cantidad","forma_pago","total","costo_unitario"],
   produccion:["fecha","producto","cantidad","costo_total"],
