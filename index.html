@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#7a4a21">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>Madre del Pan</title>
+<style>
+:root{--c:#7a4a21;--c2:#f6efe6;--ok:#2f7d4f;--mal:#b3261e;--tx:#2a2118;--g:#8a7d70;--b:#e4d8c9}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--tx);background:var(--c2);padding-bottom:env(safe-area-inset-bottom)}
+header{background:var(--c);color:#fff;padding:12px 16px;padding-top:calc(12px + env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:center}
+header b{font-size:18px}header small{opacity:.8;display:block;font-size:12px}
+header button{background:none;border:1px solid #ffffff88;color:#fff;border-radius:8px;padding:6px 10px}
+nav{display:flex;overflow-x:auto;background:#fff;border-bottom:1px solid var(--b);position:sticky;top:0;z-index:5}
+nav button{flex:1;min-width:84px;padding:12px 8px;border:0;background:none;font-size:14px;color:var(--g);border-bottom:3px solid transparent}
+nav button.on{color:var(--c);border-color:var(--c);font-weight:600}
+main{max-width:640px;margin:0 auto;padding:14px}
+.card{background:#fff;border:1px solid var(--b);border-radius:14px;padding:14px;margin-bottom:14px}
+label{display:block;font-size:13px;color:var(--g);margin:10px 0 4px}
+input,select,textarea{width:100%;padding:12px;border:1px solid var(--b);border-radius:10px;font:inherit;background:#fff}
+.row{display:flex;gap:10px}.row>*{flex:1;min-width:0}
+.btn{width:100%;margin-top:14px;padding:14px;border:0;border-radius:12px;background:var(--c);color:#fff;font-size:17px;font-weight:600}
+.btn:disabled{opacity:.5}
+.link{background:none;border:0;color:var(--c);text-decoration:underline;padding:8px}
+.item{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid var(--b);font-size:15px}
+.item:first-child{border-top:0}.item small{color:var(--g);display:block}
+.item button{border:0;background:none;color:var(--mal);font-size:13px}
+.kpi{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kpi div{background:var(--c2);border-radius:12px;padding:12px}
+.kpi b{display:block;font-size:20px}.kpi span{font-size:12px;color:var(--g)}
+.msg{padding:10px 12px;border-radius:10px;margin:10px 0;font-size:14px}
+.msg.err{background:#fbe9e7;color:var(--mal)}.msg.ok{background:#e6f4ea;color:var(--ok)}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#2a2118;color:#fff;padding:10px 16px;border-radius:20px;opacity:0;transition:.25s;pointer-events:none;z-index:9}
+#toast.on{opacity:1}
+h2{font-size:17px;margin:0 0 4px}.sub{color:var(--g);font-size:13px;margin:0 0 6px}
+.hide{display:none}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+"use strict";
+const SB_URL = "https://xhgzyiqamordqdmuubxg.supabase.co";
+const SB_KEY = "sb_publishable_064rwk7t3OEEQIiqWdgi7Q_hq1walle"; // clave pública: la seguridad la da el acceso por usuario (RLS)
+const sb = supabase.createClient(SB_URL, SB_KEY);
+const S = { user:null, negocio:null, rol:null, productos:[], insumos:[], tab:"ventas", nombreNeg:"" };
+const $ = s => document.querySelector(s);
+const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const clp = n => "$" + Math.round(Number(n)||0).toLocaleString("es-CL");
+const hoy = () => new Date().toLocaleDateString("sv");
+const norm = t => String(t||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().trim();
+const gestor = () => S.rol === "dueno" || S.rol === "encargado";
+function toast(m){ const t=$("#toast"); t.textContent=m; t.classList.add("on"); setTimeout(()=>t.classList.remove("on"),2200); }
+
+// ---------- sesión ----------
+async function start(){
+  const { data:{ session } } = await sb.auth.getSession();
+  if(!session){ return loginView(); }
+  S.user = session.user;
+  const { data:m, error } = await sb.from("miembros").select("negocio_id,rol,negocios(nombre)").eq("user_id", S.user.id).limit(1);
+  if(error){ return fatal("No pude leer tu cuenta: "+error.message); }
+  if(!m || !m.length){ return sinNegocio(); }
+  S.negocio = m[0].negocio_id; S.rol = m[0].rol; S.nombreNeg = m[0].negocios?.nombre || "Madre del Pan";
+  const [p,i] = await Promise.all([
+    sb.from("productos").select("id,nombre,categoria,precio_venta,unidad_venta,tipo").eq("activo",true).order("nombre"),
+    sb.from("insumos").select("id,nombre,unidad_base").eq("activo",true).order("nombre")
+  ]);
+  S.productos = p.data||[]; S.insumos = i.data||[];
+  appView();
+}
+function fatal(t){ $("#app").innerHTML = `<main><div class="card"><div class="msg err">${esc(t)}</div><button class="btn" onclick="salir()">Salir</button></div></main>`; }
+function sinNegocio(){ $("#app").innerHTML = `<main><div class="card"><h2>Cuenta creada</h2><p class="sub">Tu usuario (${esc(S.user.email)}) todavía no está asociado a la panadería. Avísale al dueño para que te dé acceso.</p><button class="btn" onclick="salir()">Salir</button></div></main>`; }
+async function salir(){ await sb.auth.signOut(); S.user=null; loginView(); }
+
+function loginView(){
+  $("#app").innerHTML = `<main><div class="card" style="margin-top:40px"><h2>Madre del Pan</h2><p class="sub">Ingresa con tu correo</p>
+  <label>Correo</label><input id="em" type="email" autocomplete="username" inputmode="email">
+  <label>Contraseña</label><input id="pw" type="password" autocomplete="current-password">
+  <div id="lm"></div>
+  <button class="btn" id="bin">Entrar</button>
+  <button class="link" id="bsu">Crear cuenta nueva</button></div></main>`;
+  const msg = (t,c="err") => $("#lm").innerHTML = `<div class="msg ${c}">${esc(t)}</div>`;
+  $("#bin").onclick = async () => {
+    const { error } = await sb.auth.signInWithPassword({ email:$("#em").value.trim(), password:$("#pw").value });
+    if(error) msg("Correo o contraseña incorrectos"); else start();
+  };
+  $("#bsu").onclick = async () => {
+    const pw = $("#pw").value; if(pw.length<8) return msg("La contraseña necesita al menos 8 caracteres");
+    const { data, error } = await sb.auth.signUp({ email:$("#em").value.trim(), password:pw });
+    if(error) return msg(error.message);
+    if(data.session) start(); else msg("Revisa tu correo para confirmar la cuenta y luego entra.","ok");
+  };
+}
+
+// ---------- vista principal ----------
+const TABS = [["ventas","Ventas"],["produccion","Producción"],["mermas","Mermas"],["compras","Compras / Gastos"],["resumen","Resumen"]];
+function appView(){
+  $("#app").innerHTML = `<header><div><b>${esc(S.nombreNeg)}</b><small>${esc(S.user.email)} · ${esc(S.rol)}</small></div><button onclick="salir()">Salir</button></header>
+  <nav>${TABS.filter(t=>t[0]!=="resumen"||gestor()).map(t=>`<button data-t="${t[0]}" class="${S.tab===t[0]?"on":""}">${t[1]}</button>`).join("")}</nav>
+  <main id="main"></main>`;
+  document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{S.tab=b.dataset.t; appView();});
+  ({ventas,produccion,mermas,compras,resumen})[S.tab]();
+}
+const prodOpts = () => `<datalist id="dlp">${S.productos.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>`;
+const insOpts = () => `<datalist id="dli">${S.insumos.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>`;
+function findProd(txt){ const n=norm(txt); return S.productos.find(p=>norm(p.nombre)===n); }
+function findIns(txt){ const n=norm(txt); return S.insumos.find(p=>norm(p.nombre)===n); }
+function lista(id){ return `<div class="card"><h2>Registrado hoy</h2><div id="${id}"><p class="sub">Cargando…</p></div></div>`; }
+async function anular(tabla,id){
+  if(!confirm("¿Anular este registro?")) return;
+  const { error } = await sb.from(tabla).delete().eq("id",id);
+  if(error) toast("No se pudo anular"); else { toast("Registro anulado"); appView(); }
+}
+function pintar(id, tabla, filas, linea){
+  const el=$("#"+id); if(!el) return;
+  el.innerHTML = filas.length ? filas.map(f=>`<div class="item"><div>${linea(f)}</div>${gestor()?`<button onclick="anular('${tabla}','${f.id}')">Anular</button>`:""}</div>`).join("") : `<p class="sub">Todavía no hay registros hoy.</p>`;
+}
+async function guardar(btn, tabla, fila, ok){
+  btn.disabled=true;
+  const { error } = await sb.from(tabla).insert({ negocio_id:S.negocio, ...fila });
+  btn.disabled=false;
+  if(error){ toast("Error: "+error.message.slice(0,80)); return false; }
+  toast(ok); appView(); return true;
+}
+
+// ---------- ventas ----------
+function ventas(){
+  $("#main").innerHTML = `<div class="card"><h2>Nueva venta</h2>${prodOpts()}
+  <label>Producto</label><input id="p" list="dlp" placeholder="Escribe para buscar" autocomplete="off">
+  <div class="row"><div><label>Cantidad</label><input id="q" type="number" inputmode="decimal" min="0" step="any" value="1"></div>
+  <div><label>Total (opcional)</label><input id="t" type="number" inputmode="numeric" min="0" placeholder="auto"></div></div>
+  <div class="row"><div><label>Forma de pago</label><select id="f"><option>Efectivo</option><option>Transbank</option><option>Transferencia</option></select></div>
+  <div><label>Fecha</label><input id="d" type="date" value="${hoy()}"></div></div>
+  <label>Cliente (opcional)</label><input id="c">
+  <div id="aviso"></div><button class="btn" id="go">Guardar venta</button></div>${lista("L")}`;
+  const aviso=()=>{ const p=findProd($("#p").value); $("#aviso").innerHTML = p&&p.precio_venta ? `<p class="sub">Precio lista: ${clp(p.precio_venta)}${p.unidad_venta==="g"?" por gramo":""}</p>`:""; };
+  $("#p").oninput=aviso;
+  $("#go").onclick=()=>{
+    const p=findProd($("#p").value); const q=parseFloat($("#q").value);
+    if(!p) return toast("Elige un producto de la lista"); if(!(q>0)) return toast("Cantidad inválida");
+    const t=$("#t").value;
+    guardar($("#go"),"ventas",{ fecha:$("#d").value, producto_id:p.id, cantidad:q, total:t===""?null:Number(t), forma_pago:$("#f").value, cliente:$("#c").value||null, origen:"app" },"Venta guardada");
+  };
+  sb.from("ventas").select("id,cantidad,total,forma_pago,productos(nombre)").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100)
+   .then(({data})=>pintar("L","ventas",data||[],f=>`${esc(f.productos?.nombre)} × ${f.cantidad}<small>${clp(f.total)} · ${esc(f.forma_pago)}</small>`));
+}
+// ---------- producción ----------
+function produccion(){
+  $("#main").innerHTML = `<div class="card"><h2>Producción del día</h2><p class="sub">Lo que se horneó o preparó</p>${prodOpts()}
+  <label>Producto</label><input id="p" list="dlp" autocomplete="off">
+  <div class="row"><div><label>Cantidad</label><input id="q" type="number" inputmode="decimal" min="0" step="any"></div>
+  <div><label>Fecha</label><input id="d" type="date" value="${hoy()}"></div></div>
+  <button class="btn" id="go">Guardar producción</button></div>${lista("L")}`;
+  $("#go").onclick=()=>{ const p=findProd($("#p").value), q=parseFloat($("#q").value);
+    if(!p) return toast("Elige un producto de la lista"); if(!(q>0)) return toast("Cantidad inválida");
+    guardar($("#go"),"produccion",{ fecha:$("#d").value, producto_id:p.id, cantidad:q, origen:"app" },"Producción guardada"); };
+  sb.from("produccion").select("id,cantidad,costo_total,productos(nombre)").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100)
+   .then(({data})=>pintar("L","produccion",data||[],f=>`${esc(f.productos?.nombre)} × ${f.cantidad}<small>costo ${clp(f.costo_total)}</small>`));
+}
+// ---------- mermas ----------
+function mermas(){
+  $("#main").innerHTML = `<div class="card"><h2>Merma</h2><p class="sub">Lo que no se vendió o se echó a perder</p>${prodOpts()}
+  <label>Producto</label><input id="p" list="dlp" autocomplete="off">
+  <div class="row"><div><label>Cantidad</label><input id="q" type="number" inputmode="decimal" min="0" step="any"></div>
+  <div><label>Fecha</label><input id="d" type="date" value="${hoy()}"></div></div>
+  <label>Motivo</label><select id="m"><option value="">Sin motivo</option><option>Sobró del día</option><option>Se quemó</option><option>Mala masa</option><option>Se cayó</option><option>Reaprovechado</option><option>Otro</option></select>
+  <button class="btn" id="go">Guardar merma</button></div>${lista("L")}`;
+  $("#go").onclick=()=>{ const p=findProd($("#p").value), q=parseFloat($("#q").value);
+    if(!p) return toast("Elige un producto de la lista"); if(!(q>0)) return toast("Cantidad inválida");
+    guardar($("#go"),"mermas",{ fecha:$("#d").value, producto_id:p.id, producto_texto:p.nombre, cantidad:q, motivo:$("#m").value||null, origen:"app" },"Merma guardada"); };
+  sb.from("mermas").select("id,cantidad,motivo,producto_texto").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100)
+   .then(({data})=>pintar("L","mermas",data||[],f=>`${esc(f.producto_texto)} × ${f.cantidad}<small>${esc(f.motivo||"")}</small>`));
+}
+// ---------- compras y gastos ----------
+function compras(){
+  $("#main").innerHTML = `<div class="card"><h2>Compra o gasto</h2><p class="sub">Materia prima, sueldos, servicios, etc.</p>${insOpts()}
+  <label>Tipo</label><select id="tp"><option value="materia_prima">Materia prima</option><option value="general">Gasto general (sueldos, servicios…)</option></select>
+  <label>Detalle</label><input id="c" list="dli" placeholder="Ej: Harina, Luz, Sueldo" autocomplete="off">
+  <div class="row"><div><label>Cantidad</label><input id="q" type="number" inputmode="decimal" min="0" step="any" value="1"></div>
+  <div><label>Total pagado</label><input id="t" type="number" inputmode="numeric" min="0"></div></div>
+  <div class="row"><div><label>Proveedor</label><input id="pv"></div><div><label>Forma de pago</label><select id="f"><option>Efectivo</option><option>Digital</option></select></div></div>
+  <label>Fecha</label><input id="d" type="date" value="${hoy()}">
+  <button class="btn" id="go">Guardar</button></div>${lista("L")}`;
+  $("#go").onclick=()=>{ const c=$("#c").value.trim(), t=Number($("#t").value), q=parseFloat($("#q").value);
+    if(!c) return toast("Escribe el detalle"); if(!(t>=0)||$("#t").value==="") return toast("Falta el total");
+    const ins=$("#tp").value==="materia_prima"?findIns(c):null;
+    guardar($("#go"),"compras",{ fecha:$("#d").value, tipo:$("#tp").value, concepto:c, insumo_id:ins?.id||null, cantidad:q>0?q:null, total:t, subtotal:t, proveedor:$("#pv").value||null, medio_pago:$("#f").value, origen:"app" },"Guardado"); };
+  sb.from("compras").select("id,concepto,total,tipo,cantidad").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100)
+   .then(({data})=>pintar("L","compras",data||[],f=>`${esc(f.concepto)}<small>${clp(f.total)} · ${f.tipo==="general"?"gasto general":"materia prima"}</small>`));
+}
+// ---------- resumen ----------
+async function resumen(){
+  const d=new Date(), iso=x=>x.toLocaleDateString("sv");
+  const mes=iso(new Date(d.getFullYear(),d.getMonth(),1)), fin=iso(new Date(d.getFullYear(),d.getMonth()+1,0));
+  $("#main").innerHTML = `<div class="card"><h2>Hoy</h2><div class="kpi" id="k1"></div></div><div class="card"><h2>Este mes</h2><div class="kpi" id="k2"></div></div>
+  <div class="card"><h2>Exportar a Excel</h2><p class="sub">Descarga el mes en curso (se abre en Excel)</p><div class="row"><button class="btn" data-x="ventas">Ventas</button><button class="btn" data-x="produccion">Producción</button></div><div class="row"><button class="btn" data-x="mermas">Mermas</button><button class="btn" data-x="compras">Compras / Gastos</button></div></div>`;
+  const [h,m] = await Promise.all([ sb.rpc("resumen_periodo",{p_desde:hoy(),p_hasta:hoy()}), sb.rpc("resumen_periodo",{p_desde:mes,p_hasta:fin}) ]);
+  const kp=(a,b)=>`<div><b>${a}</b><span>${b}</span></div>`;
+  const fill=(id,r)=>{ if(!r){ $(id).innerHTML=`<div class="msg err">Sin datos</div>`; return; }
+    const mg=r.ventas>0?Math.round((r.ventas-r.costo_ventas)/r.ventas*100):0;
+    $(id).innerHTML = kp(clp(r.ventas),`Ventas (${r.ventas_n})`)+kp(mg+"%","Margen bruto s/costo")+kp(clp(r.produccion_costo),"Costo producción")+kp(clp(r.merma_costo),"Merma (costo)")+kp(clp(r.compras_mp),"Compras materia prima")+kp(clp(r.gastos_gen),"Gastos generales"); };
+  fill("#k1",h.data); fill("#k2",m.data);
+  document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>exportar(b.dataset.x,mes,fin));
+}
+const COLS = {
+  ventas:["fecha","cliente","producto","cantidad","forma_pago","total","costo_unitario"],
+  produccion:["fecha","producto","cantidad","costo_total"],
+  mermas:["fecha","producto_texto","cantidad","costo_total","motivo"],
+  compras:["fecha","concepto","cantidad","tipo","categoria","proveedor","total","medio_pago"]
+};
+async function exportar(tabla,desde,hasta){
+  const sel = tabla==="ventas"||tabla==="produccion" ? "*,productos(nombre)" : "*";
+  const { data, error } = await sb.from(tabla).select(sel).gte("fecha",desde).lte("fecha",hasta).order("fecha").limit(5000);
+  if(error) return toast("No se pudo exportar");
+  const cols = COLS[tabla];
+  const val = (r,c) => c==="producto" ? r.productos?.nombre : r[c];
+  const csv = [cols.join(";")].concat((data||[]).map(r=>cols.map(c=>`"${String(val(r,c)??"").replace(/"/g,'""')}"`).join(";"))).join("\r\n");
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["﻿"+csv],{type:"text/csv;charset=utf-8"}));
+  a.download=`${tabla}_${desde.slice(0,7)}.csv`; a.click(); toast("Archivo descargado");
+}
+
+if(navigator.serviceWorker){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
+sb.auth.onAuthStateChange((ev)=>{ if(ev==="SIGNED_OUT") loginView(); });
+start();
+</script>
+</body>
+</html>
