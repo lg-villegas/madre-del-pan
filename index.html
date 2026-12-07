@@ -135,7 +135,7 @@ function ventas(){
   <label>Producto</label><input id="p" list="dlp" placeholder="Escribe para buscar" autocomplete="off">
   <div class="row"><div><label>Cantidad</label><input id="q" type="number" inputmode="decimal" min="0" step="any" value="1"></div>
   <div><label>Total (opcional)</label><input id="t" type="number" inputmode="numeric" min="0" placeholder="auto"></div></div>
-  <div class="row"><div><label>Forma de pago</label><select id="f"><option>Efectivo</option><option>Transbank</option><option>Transferencia</option></select></div>
+  <div class="row"><div><label>Forma de pago</label><select id="f"><option value="efectivo">Efectivo</option><option value="transbank">Transbank</option><option value="transferencia">Transferencia</option><option value="debe">Fiado (debe)</option></select></div>
   <div><label>Fecha</label><input id="d" type="date" value="${hoy()}"></div></div>
   <label>Cliente (opcional)</label><input id="c">
   <div id="aviso"></div><button class="btn" id="go">Guardar venta</button></div>${lista("L")}`;
