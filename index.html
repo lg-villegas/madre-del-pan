@@ -63,8 +63,12 @@ async function start(){
   const { data:{ session } } = await sb.auth.getSession();
   if(!session){ return loginView(); }
   S.user = session.user;
-  const { data:m, error } = await sb.from("miembros").select("negocio_id,rol,negocios(nombre)").eq("user_id", S.user.id).limit(1);
+  let { data:m, error } = await sb.from("miembros").select("negocio_id,rol,negocios(nombre)").eq("user_id", S.user.id).limit(1);
   if(error){ return fatal("No pude leer tu cuenta: "+error.message); }
+  if(!m || !m.length){
+    const r = await sb.rpc("reclamar_invitacion");
+    if(r.data===true){ ({ data:m, error } = await sb.from("miembros").select("negocio_id,rol,negocios(nombre)").eq("user_id", S.user.id).limit(1)); }
+  }
   if(!m || !m.length){ return sinNegocio(); }
   S.negocio = m[0].negocio_id; S.rol = m[0].rol; S.nombreNeg = m[0].negocios?.nombre || "Madre del Pan";
   const [p,i] = await Promise.all([
@@ -75,7 +79,7 @@ async function start(){
   appView();
 }
 function fatal(t){ $("#app").innerHTML = `<main><div class="card"><div class="msg err">${esc(t)}</div><button class="btn" onclick="salir()">Salir</button></div></main>`; }
-function sinNegocio(){ $("#app").innerHTML = `<main><div class="card"><h2>Cuenta creada</h2><p class="sub">Tu usuario (${esc(S.user.email)}) todavía no está asociado a la panadería. Avísale al dueño para que te dé acceso.</p><button class="btn" onclick="salir()">Salir</button></div></main>`; }
+function sinNegocio(){ $("#app").innerHTML = `<main><div class="card"><h2>Cuenta creada</h2><p class="sub">Tu usuario (${esc(S.user.email)}) todavía no está asociado a la panadería. Pídele al dueño que te invite con este mismo correo y luego toca "Revisar de nuevo".</p><button class="btn" onclick="start()">Revisar de nuevo</button><button class="link" onclick="salir()">Salir</button></div></main>`; }
 async function salir(){ await sb.auth.signOut(); S.user=null; loginView(); }
 
 function loginView(){
@@ -99,13 +103,13 @@ function loginView(){
 }
 
 // ---------- vista principal ----------
-const TABS = [["ventas","Ventas"],["produccion","Producción"],["mermas","Mermas"],["compras","Compras / Gastos"],["resumen","Resumen"],["importar","Importar"]];
+const TABS = [["ventas","Ventas"],["produccion","Producción"],["mermas","Mermas"],["compras","Compras / Gastos"],["resumen","Resumen"],["importar","Importar"],["equipo","Equipo"]];
 function appView(){
   $("#app").innerHTML = `<header><div><b>${esc(S.nombreNeg)}</b><small>${esc(S.user.email)} · ${esc(S.rol)}</small></div><button onclick="salir()">Salir</button></header>
-  <nav>${TABS.filter(t=>!["resumen","importar"].includes(t[0])||gestor()).map(t=>`<button data-t="${t[0]}" class="${S.tab===t[0]?"on":""}">${t[1]}</button>`).join("")}</nav>
+  <nav>${TABS.filter(t=>(!["resumen","importar"].includes(t[0])||gestor())&&(t[0]!=="equipo"||S.rol==="dueno")).map(t=>`<button data-t="${t[0]}" class="${S.tab===t[0]?"on":""}">${t[1]}</button>`).join("")}</nav>
   <main id="main"></main>`;
   document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{S.tab=b.dataset.t; appView();});
-  ({ventas,produccion,mermas,compras,resumen,importar})[S.tab]();
+  ({ventas,produccion,mermas,compras,resumen,importar,equipo})[S.tab]();
 }
 const prodOpts = () => `<datalist id="dlp">${S.productos.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>`;
 const insOpts = () => `<datalist id="dli">${S.insumos.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>`;
@@ -208,6 +212,36 @@ async function resumen(){
   fill("#k1",h.data); fill("#k2",m.data);
   document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>exportar(b.dataset.x,mes,fin));
 }
+// ---------- equipo (solo dueño) ----------
+const ROLES = { dueno:"Dueño", encargado:"Encargado/a", operador:"Operador/a" };
+async function equipo(){
+  $("#main").innerHTML = `<div class="card"><h2>Invitar a alguien</h2><p class="sub">La persona se registra en la app con este mismo correo y queda asociada sola.</p>
+  <label>Correo</label><input id="em" type="email" inputmode="email" autocapitalize="none" placeholder="persona@correo.com">
+  <label>Rol</label><select id="rl"><option value="operador">Operador/a: registra ventas, producción, mermas y compras</option><option value="encargado">Encargado/a: además anula, ve el resumen e importa</option></select>
+  <button class="btn" id="go">Invitar</button><div id="ms"></div></div>
+  <div class="card"><h2>Equipo</h2><div id="L"><p class="sub">Cargando…</p></div></div>`;
+  $("#go").onclick = async () => {
+    const email=$("#em").value.trim(); if(!email) return toast("Escribe el correo");
+    $("#go").disabled=true;
+    const { data, error } = await sb.rpc("equipo_invitar",{ p_email:email, p_rol:$("#rl").value });
+    $("#go").disabled=false;
+    if(error) return $("#ms").innerHTML=`<div class="msg err">${esc(error.message)}</div>`;
+    $("#ms").innerHTML = data==="agregado" ? `<div class="msg ok">Esa persona ya tenía cuenta: ya tiene acceso.</div>` : `<div class="msg ok">Invitación lista. Dile que abra <b>${esc(location.origin+location.pathname)}</b>, cree su cuenta con <b>${esc(email)}</b> y confirme el correo.</div>`;
+    $("#em").value=""; cargar();
+  };
+  async function cargar(){
+    const { data, error } = await sb.rpc("equipo_listar");
+    if(error) return $("#L").innerHTML=`<div class="msg err">${esc(error.message)}</div>`;
+    $("#L").innerHTML = (data||[]).map(f=>`<div class="item"><div>${esc(f.email)}<small>${esc(ROLES[f.rol]||f.rol)}${f.pendiente?" · invitación pendiente":""}</small></div>${f.rol!=="dueno"?`<button data-u="${f.user_id||""}" data-e="${esc(f.email)}">Quitar</button>`:""}</div>`).join("") || `<p class="sub">Aún no hay nadie.</p>`;
+    document.querySelectorAll("#L button").forEach(b=>b.onclick=async()=>{
+      if(!confirm("¿Quitar el acceso a "+b.dataset.e+"?")) return;
+      const { error } = await sb.rpc("equipo_quitar",{ p_user:b.dataset.u||null, p_email:b.dataset.e });
+      if(error) toast("No se pudo quitar"); else { toast("Acceso quitado"); cargar(); }
+    });
+  }
+  cargar();
+}
+
 // ---------- importar desde CSV ----------
 function parseCSV(txt){
   txt = txt.replace(/^﻿/,"");
