@@ -362,7 +362,20 @@ const prodOpts = () => `<datalist id="dlp">${S.productos.map(p=>`<option value="
 const insOpts = () => `<datalist id="dli">${S.insumos.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>`;
 function findProd(txt){ const n=norm(txt); return S.productos.find(p=>norm(p.nombre)===n); }
 function findIns(txt){ const n=norm(txt); return S.insumos.find(p=>norm(p.nombre)===n); }
-function lista(id, titulo="Registrado hoy"){ return `<div class="card"><h2>${titulo}</h2><div id="${id}"><p class="sub">Cargando…</p></div></div>`; }
+// Cada lista lleva un número de vista: así una respuesta que llega tarde (de otra pestaña, o de antes de
+// guardar) no pisa la lista que está a la vista.
+let VISTA = 0;
+function lista(id, titulo="Registrado hoy"){ return `<div class="card"><h2>${titulo}</h2><div id="${id}" data-v="${++VISTA}"><p class="sub">Cargando…</p></div></div>`; }
+// Lista "de hoy": muestra al tiro lo guardado en este teléfono (también lo "Por enviar") y después suma lo
+// del servidor. Si el servidor no contesta en 12 s, avisa y deja a la vista lo de este teléfono.
+function cargarLista(id, tabla, consulta, linea, o={}){
+  const oo={ ...o, v:$("#"+id)?.dataset.v };
+  pintar(id, tabla, [], linea, { ...oo, cargando:true });
+  const ctrl=new AbortController(), t=setTimeout(()=>ctrl.abort(),12000);
+  consulta.abortSignal(ctrl.signal).then(
+    ({data,error})=>{ clearTimeout(t); pintar(id, tabla, data||[], linea, { ...oo, error }); },
+    e=>{ clearTimeout(t); pintar(id, tabla, [], linea, { ...oo, error:e||{} }); });
+}
 const NOMBRE_TABLA = { ventas:["la venta","Venta"], produccion:["la producción","Producción"], mermas:["la merma","Merma"], compras:["la compra","Compra"] };
 // ---------- cola: guardar aunque no haya señal ----------
 // Todo registro se escribe primero en este teléfono y recién después se envía. Sale de la cola solo
@@ -491,8 +504,10 @@ async function confirmarAnulacion(){
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden") confirmarAnulacion(); });
 // Lista del día: lo que trae la base, más lo de este teléfono que está por enviar o que llegó recién.
 function pintar(id, tabla, filas, linea, o={}){
+  const el=$("#"+id);
+  // Respuesta tardía: de otra pestaña (todas usan el mismo contenedor) o de una vista ya reemplazada.
+  if(!el || tabla!==S.tab || (o.v && el.dataset.v!==o.v)) return;
   LISTAS[id]=[id,tabla,filas,linea,o];
-  const el=$("#"+id); if(!el) return;
   const local=(it,cola)=>({ ...(o.cola?o.cola(it.fila):it.fila), id:it.id, _cola:cola });
   const deAqui=it=>it.tabla===tabla && it.user===S.user?.id;
   const ids=new Set(filas.map(f=>String(f.id)));
@@ -502,7 +517,9 @@ function pintar(id, tabla, filas, linea, o={}){
   const que=f=>o.que?esc(o.que(f)):"";
   const nota = o.error ? `<p class="sub">No se pudo cargar lo guardado antes${extra.length?"; abajo está lo de este teléfono":""}. Revisa la conexión y vuelve a abrir esta pestaña.</p>` : "";
   const fila=f=>`<div class="item"><div>${linea(f)}${f._cola?`<small class="porenviar">Por enviar</small>`:""}</div>${gestor()||f._cola?`<button onclick="anular('${tabla}','${f.id}',this.dataset.que)" data-que="${que(f)}">Anular</button>`:""}</div>`;
-  el.innerHTML = nota + (filas.length ? (o.resumen?o.resumen(filas):"")+filas.map(fila).join("") : o.error ? "" : `<p class="sub">${o.vacio||"Todavía no hay registros hoy."}</p>`);
+  const cargando = o.cargando ? `<p class="sub">Cargando lo guardado antes…</p>` : "";
+  el.innerHTML = nota + (filas.length ? (o.resumen&&!o.cargando?o.resumen(filas):"")+filas.map(fila).join("")+cargando
+    : cargando || (o.error ? "" : `<p class="sub">${o.vacio||"Todavía no hay registros hoy."}</p>`));
 }
 async function guardar(btn, tabla, fila, ok){
   if(btn.disabled) return false;
@@ -677,18 +694,18 @@ function produccion(){
     if(!(q>0)) return toast("Falta la cantidad: usa + o los botones de 10, 20, 30 o 50.");
     guardar($("#go"),"produccion",{ fecha:$("#d").value, producto_id:p.id, cantidad:q, origen:"app" },`Producción guardada: ${q.toLocaleString("es-CL")} ${p.nombre}`);
   };
-  sb.from("produccion").select("id,cantidad,producto_id,productos(nombre)").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100)
-   .then(({data,error})=>{
+  {
      const pr=f=>S.productos.find(x=>x.id===f.producto_id);
      const det=f=>{ const mc=masaYCosto(pr(f),Number(f.cantidad)); return !mc?"":mc.costo===null?gramosTxt(mc.gramos)+" de masa":`${gramosTxt(mc.gramos)} de masa · materia prima ≈ ${clp(mc.costo)}`; };
-     pintar("L","produccion",data||[],f=>`${esc(f.productos?.nombre||pr(f)?.nombre)} · ${cantTxt(f.cantidad,"u")}${det(f)?`<small>${det(f)}</small>`:""}`,{
-       error, que:f=>`${f.productos?.nombre||pr(f)?.nombre||""}, ${cantTxt(f.cantidad,"u")}`,
+     cargarLista("L","produccion",sb.from("produccion").select("id,fecha,cantidad,producto_id,productos(nombre)").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100),
+       f=>`${esc(f.productos?.nombre||pr(f)?.nombre)} · ${cantTxt(f.cantidad,"u")}${det(f)?`<small>${det(f)}</small>`:""}`,{
+       que:f=>`${f.productos?.nombre||pr(f)?.nombre||""}, ${cantTxt(f.cantidad,"u")}`,
        cola:fl=>({ ...fl, productos:{ nombre:S.productos.find(x=>x.id===fl.producto_id)?.nombre } }),
        vacio:"Todavía no hay producción hoy. Cada tanda que guardes aparece aquí.",
        resumen:fs=>{ const n=fs.length, u=fs.reduce((a,f)=>a+(Number(f.cantidad)||0),0);
          const cs=fs.map(f=>masaYCosto(pr(f),Number(f.cantidad))?.costo ?? null), todos=cs.every(c=>c!==null), tot=cs.reduce((a,c)=>a+(c||0),0);
          return `<p class="resumen">Hoy van ${n} ${n===1?"registro":"registros"} de producción, ${cantTxt(u,"u")} en total${todos&&n?`, con materia prima por aprox. ${clp(tot)}`:""}.</p>`; } });
-   });
+  }
 }
 // ---------- mermas ----------
 // Motivo en botones grandes y sin ninguno marcado de entrada. Quesos, jamón, tocineta y natilla (los
@@ -732,14 +749,14 @@ function mermas(){
     if(!m) return toast("Falta el motivo: toca uno de los botones, por ejemplo «Quemado» u «Otro».");
     guardar($("#go"),"mermas",{ fecha:$("#d").value, producto_id:p.id, producto_texto:p.nombre, cantidad:q, motivo:m, origen:"app" },`Merma guardada: ${cantTxt(q,p.unidad_venta)} de ${p.nombre}`);
   };
-  sb.from("mermas").select("id,cantidad,motivo,producto_id,producto_texto").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100)
-   .then(({data,error})=>{
+  {
      const u=f=>S.productos.find(x=>x.id===f.producto_id)?.unidad_venta||"u";
-     pintar("L","mermas",data||[],f=>`${esc(f.producto_texto)} · ${cantTxt(f.cantidad,u(f))}${f.motivo?`<small>${esc(f.motivo)}</small>`:""}`,{
-       error, que:f=>`${f.producto_texto||""}, ${cantTxt(f.cantidad,u(f))}`,
+     cargarLista("L","mermas",sb.from("mermas").select("id,fecha,cantidad,motivo,producto_id,producto_texto").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100),
+       f=>`${esc(f.producto_texto)} · ${cantTxt(f.cantidad,u(f))}${f.motivo?`<small>${esc(f.motivo)}</small>`:""}`,{
+       que:f=>`${f.producto_texto||""}, ${cantTxt(f.cantidad,u(f))}`,
        vacio:"Todavía no hay mermas hoy.",
        resumen:fs=>{ const n=fs.length; return `<p class="resumen">Hoy van ${n} ${n===1?"merma registrada":"mermas registradas"}.</p>`; } });
-   });
+  }
 }
 // ---------- compras y gastos ----------
 function compras(){
