@@ -77,6 +77,10 @@ details.opc summary small{display:block;font-size:16px;font-weight:400;color:var
 .plista button:last-child{border-bottom:0}
 .plista button[aria-pressed=true]{background:var(--c2);color:var(--c);font-weight:700}
 .plista p{margin:0;padding:12px 16px}
+.elegido{display:flex;align-items:center;gap:12px;min-height:60px;padding:6px 6px 6px 16px;border:2px solid var(--c);border-radius:12px;background:var(--c2)}
+.elegido[hidden]{display:none}
+.elegido b{flex:1;min-width:0;font-size:20px;line-height:1.25;color:var(--c);overflow-wrap:anywhere}
+.elegido button{flex:none;min-height:48px;padding:0 16px;border:1px solid var(--b);border-radius:10px;background:#fff;color:var(--c);font-size:16px;font-weight:700}
 .total small{display:block;font-size:16px;color:var(--g)}
 .gramos{margin:8px 0 0;font-size:16px;color:var(--g);font-variant-numeric:tabular-nums;text-wrap:pretty}
 .gramos b{font-size:24px;color:var(--tx);margin-right:6px}
@@ -678,28 +682,50 @@ function ventas(){
          return `<p class="resumen">Hoy van ${n} ${n===1?"venta":"ventas"} por ${clp(tot)}${fi?`, de eso ${clp(fi)} es fiado`:""}.</p>`; } });
    });
 }
+// ---------- selector de producto (Producción y Mermas) ----------
+// Buscador con la lista completa a la vista. Se elige tocando, con Enter (el primero de la lista filtrada)
+// o solo, cuando el texto tiene 3 letras o más y deja un único producto. Al elegir, la lista se recoge en
+// una tarjeta con «Cambiar» y la pantalla baja lo justo para que se vea la cantidad.
+const selectorHTML = aria => `<label for="p" id="plb">Producto</label>
+  <div class="elegido" id="pe" hidden><b id="pen"></b><button type="button" id="pc">Cambiar</button></div>
+  <div id="pb"><input id="p" type="search" placeholder="Escribe parte del nombre" autocomplete="off" enterkeyhint="search" aria-controls="pl">
+  <div class="plista" id="pl" role="group" aria-label="${aria}"></div></div>`;
+function selectorProducto(todos, alElegir){
+  let sel=null, fs=todos;
+  const filtrar=()=>{ const t=norm($("#p").value); fs=todos.filter(p=>!t || norm(p.nombre).includes(t));
+    $("#pl").innerHTML = fs.length ? fs.map(p=>`<button type="button" data-id="${p.id}" aria-pressed="${String(sel?.id===p.id)}">${esc(p.nombre)}</button>`).join("")
+      : `<p class="sub">No hay ningún producto con «${esc($("#p").value.trim())}». Prueba con otra parte del nombre.</p>`;
+    $("#pl").querySelectorAll("button").forEach(b=>b.onclick=()=>elegir(fs.find(p=>p.id===b.dataset.id))); };
+  // Que se vea desde «Producto» hasta los botones rápidos, sin quedar tapado por la barra fija.
+  const verCantidad=()=>{ const suave=matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth";
+    const arriba=$("#plb").getBoundingClientRect().top-8, fin=$("#qr").getBoundingClientRect().bottom+8;
+    const fijo=$("#pe").closest("form").querySelector(".fijo"), tope=Math.min(innerHeight, fijo?fijo.getBoundingClientRect().top:innerHeight);
+    const d = arriba<0 ? arriba : fin>tope ? Math.min(fin-tope, arriba) : 0;
+    if(d) scrollBy({ top:d, behavior:suave }); };
+  const elegir=(p,o={})=>{ if(!p) return; const antes=sel; sel=p;
+    $("#pen").textContent=p.nombre; $("#pe").hidden=false; $("#pb").hidden=true;
+    alElegir(p, antes);
+    if(o.foco) o.foco.focus({ preventScroll:true }); else $("#pc").focus({ preventScroll:true });
+    verCantidad(); };
+  $("#pc").onclick=()=>{ $("#pe").hidden=true; $("#pb").hidden=false; $("#p").value=""; filtrar();
+    ($("#pl button[aria-pressed=true]")||$("#pl button"))?.focus({ preventScroll:true }); };
+  $("#p").oninput=()=>{ filtrar(); if(norm($("#p").value).length>=3 && fs.length===1) elegir(fs[0]); };
+  $("#p").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); if(fs.length) elegir(fs[0], { foco:$("#q") }); } };
+  filtrar();
+  return ()=>sel;
+}
 // ---------- producción ----------
 // Se registra en unidades. Buscador con la lista completa a la vista, −/+ y múltiplos rápidos, y antes
 // de guardar: gramos de masa y costo aproximado de materia prima según la receta.
 function produccion(){
   $("#main").innerHTML = `<form class="card" id="fpr" novalidate><h2>Producción del día</h2><p class="sub">Lo que se horneó o preparó, en unidades.</p>
-  <label for="p">Producto</label><input id="p" type="search" placeholder="Escribe parte del nombre" autocomplete="off" enterkeyhint="search" aria-controls="pl">
-  <div class="plista" id="pl" role="group" aria-label="Todos los productos que se elaboran"></div>
-  <label for="q">Cantidad (unidades)</label>
+  ${selectorHTML("Todos los productos que se elaboran")}
+  <label for="q" id="ql">Cantidad (unidades)</label>
   <div class="cant"><button type="button" class="ico" id="qm" aria-label="Restar">${ICO.menos}</button><input id="q" type="number" inputmode="numeric" min="0" step="1" placeholder="0" enterkeyhint="done"><button type="button" class="ico" id="qp" aria-label="Sumar">${ICO.mas}</button></div>
   <div class="rapidas" id="qr"></div>
   <details class="opc" id="opc"><summary><span>Más opciones<small>Cambiar la fecha</small></span>${ICO.abajo}</summary>
   <label for="d">Fecha</label><input id="d" type="date" value="${hoy()}"></details>
   <div class="fijo"><p class="total" id="aviso" aria-live="polite"></p><button class="btn" id="go" type="submit">Guardar producción</button></div></form>${lista("L","Producción de hoy")}`;
-  // El buscador solo filtra la lista completa; el producto elegido queda en `sel` (tocando la lista o escribiendo el nombre exacto).
-  const todos=S.productos.filter(p=>p.tipo!=="reventa");
-  let sel=null;
-  const prod=()=>sel;
-  const marcar=()=>{ const p=prod(); document.querySelectorAll("#pl button").forEach(b=>b.setAttribute("aria-pressed", String(!!p && b.dataset.id===p.id))); };
-  const filtrar=()=>{ const t=norm($("#p").value), fs=todos.filter(p=>!t || norm(p.nombre).includes(t));
-    $("#pl").innerHTML = fs.length ? fs.map(p=>`<button type="button" data-id="${p.id}" aria-pressed="${String(sel?.id===p.id)}">${esc(p.nombre)}</button>`).join("")
-      : `<p class="sub">No hay ningún producto con «${esc($("#p").value.trim())}». Prueba con otra parte del nombre.</p>`;
-    $("#pl").querySelectorAll("button").forEach(b=>b.onclick=()=>elegir(todos.find(p=>p.id===b.dataset.id))); };
   const rapidas=()=>{ const op=rapidasProduccion(prod());
     $("#qr").innerHTML=op.map((o,i)=>`<button type="button" data-i="${i}">${o.q}</button>`).join("");
     $("#qr").querySelectorAll("button").forEach(b=>b.onclick=()=>{ $("#q").value=op[b.dataset.i].q; aviso(); }); };
@@ -710,11 +736,7 @@ function produccion(){
     $("#aviso").innerHTML = !mc ? `${base} · ${cantTxt(q,"u")}`
       : mc.costo===null ? `${base} = ${gramosTxt(mc.gramos)} de masa<small>Sin costo: falta el costo de algún ingrediente de la receta.</small>`
       : `${base} = ${gramosTxt(mc.gramos)} de masa · materia prima aprox. <b>${clp(mc.costo)}</b><small>Solo ingredientes (con su merma), sin ganancia.</small>`; };
-  const elegir=p=>{ sel=p||null; marcar(); rapidas(); aviso(); };
-  // Escribir filtra; si el texto es justo el nombre de un producto, queda elegido.
-  $("#p").oninput=()=>{ filtrar(); const p=findProd($("#p").value); if(p && p.tipo!=="reventa") elegir(p); };
-  $("#p").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); const b=$("#pl button"); if(b && $("#pl").querySelectorAll("button").length===1) b.click(); $("#q").focus(); } };
-  filtrar();
+  const prod=selectorProducto(S.productos.filter(p=>p.tipo!=="reventa"), ()=>{ rapidas(); aviso(); });
   $("#q").oninput=aviso; $("#q").onfocus=e=>e.target.select();
   const mover=d=>{ const q=parseFloat($("#q").value)||0; $("#q").value=Math.max(1,q+d); aviso(); };
   $("#qm").onclick=()=>mover(-1); $("#qp").onclick=()=>mover(1);
@@ -722,7 +744,7 @@ function produccion(){
   $("#fpr").onsubmit=e=>{
     e.preventDefault();
     const p=prod(), q=parseFloat($("#q").value);
-    if(!p) return toast("Falta el producto: toca uno de los botones o búscalo en la lista.");
+    if(!p) return toast("Falta el producto: búscalo y tócalo en la lista.");
     if(!(q>0)) return toast("Falta la cantidad: usa + o los botones de 10, 20, 30 o 50.");
     // costo_unitario: el de este momento, aunque el registro espere en la cola. costo_total lo calcula la base
     // (cantidad × costo_unitario) y no se puede enviar. Si aquí no hay costo, la base lo completa al llegar.
