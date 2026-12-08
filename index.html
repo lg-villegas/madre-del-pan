@@ -234,6 +234,9 @@ function masaYCosto(p,q){
   const gramos=q*peso, cg=costoGramoReceta(p.receta_id);
   return { gramos, costo: cg===null ? null : gramos*cg };
 }
+// Costo de materia prima de UNA unidad, como lo guarda la base en produccion.costo_unitario (4 decimales).
+// null si no se puede calcular entero.
+const costoUnidad = p => { const mc=masaYCosto(p,1); return mc && mc.costo!==null ? Math.round(mc.costo*10000)/10000 : null; };
 const gramosTxt = g => Math.round(g).toLocaleString("es-CL")+" g";
 const rapidasDe = p => (p && RAPIDAS_PRODUCTO[p.id] || (p?.unidad_venta==="g" ? RAPIDAS_PESO : RAPIDAS_UNIDAD))
   .map(o => typeof o==="number" ? { q:o } : o);
@@ -707,18 +710,24 @@ function produccion(){
     const p=prod(), q=parseFloat($("#q").value);
     if(!p) return toast("Falta el producto: toca uno de los botones o búscalo en la lista.");
     if(!(q>0)) return toast("Falta la cantidad: usa + o los botones de 10, 20, 30 o 50.");
-    guardar($("#go"),"produccion",{ fecha:$("#d").value, producto_id:p.id, cantidad:q, origen:"app" },`Producción guardada: ${q.toLocaleString("es-CL")} ${p.nombre}`);
+    // costo_unitario: el de este momento, aunque el registro espere en la cola. costo_total lo calcula la base
+    // (cantidad × costo_unitario) y no se puede enviar. Si aquí no hay costo, la base lo completa al llegar.
+    const cu=costoUnidad(p);
+    guardar($("#go"),"produccion",{ fecha:$("#d").value, producto_id:p.id, cantidad:q, ...(cu!==null?{ costo_unitario:cu }:{}), origen:"app" },`Producción guardada: ${q.toLocaleString("es-CL")} ${p.nombre}`);
   };
   {
      const pr=f=>S.productos.find(x=>x.id===f.producto_id);
-     const det=f=>{ const mc=masaYCosto(pr(f),Number(f.cantidad)); return !mc?"":mc.costo===null?gramosTxt(mc.gramos)+" de masa":`${gramosTxt(mc.gramos)} de masa · materia prima ≈ ${clp(mc.costo)}`; };
-     cargarLista("L","produccion",sb.from("produccion").select("id,fecha,cantidad,producto_id,productos(nombre)").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100),
+     // Costo guardado en el registro (el de ese momento); si aún no llega a la base, el calculado aquí.
+     const costo=f=>{ const c=f.costo_total ?? (f.costo_unitario!=null ? f.costo_unitario*f.cantidad : null); return c!=null ? Number(c) : (masaYCosto(pr(f),Number(f.cantidad))?.costo ?? null); };
+     const det=f=>{ const mc=masaYCosto(pr(f),Number(f.cantidad)), c=costo(f);
+       return [mc?gramosTxt(mc.gramos)+" de masa":"", c!==null?`materia prima ≈ ${clp(c)}`:""].filter(Boolean).join(" · "); };
+     cargarLista("L","produccion",sb.from("produccion").select("id,fecha,cantidad,costo_unitario,costo_total,producto_id,productos(nombre)").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100),
        f=>`${esc(f.productos?.nombre||pr(f)?.nombre)} · ${cantTxt(f.cantidad,"u")}${det(f)?`<small>${det(f)}</small>`:""}`,{
        que:f=>`${f.productos?.nombre||pr(f)?.nombre||""}, ${cantTxt(f.cantidad,"u")}`,
        cola:fl=>({ ...fl, productos:{ nombre:S.productos.find(x=>x.id===fl.producto_id)?.nombre } }),
        vacio:"Todavía no hay producción hoy. Cada tanda que guardes aparece aquí.",
        resumen:fs=>{ const n=fs.length, u=fs.reduce((a,f)=>a+(Number(f.cantidad)||0),0);
-         const cs=fs.map(f=>masaYCosto(pr(f),Number(f.cantidad))?.costo ?? null), todos=cs.every(c=>c!==null), tot=cs.reduce((a,c)=>a+(c||0),0);
+         const cs=fs.map(costo), todos=cs.every(c=>c!==null), tot=cs.reduce((a,c)=>a+(c||0),0);
          return `<p class="resumen">Hoy van ${n} ${n===1?"registro":"registros"} de producción, ${cantTxt(u,"u")} en total${todos&&n?`, con materia prima por aprox. ${clp(tot)}`:""}.</p>`; } });
   }
 }
