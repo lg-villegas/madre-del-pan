@@ -776,8 +776,7 @@ const RAPIDAS_MERMA = [1, 2, 5, 10];
 const RAPIDAS_MERMA_PESO = [{ q:100, txt:"100 g" }, { q:250, txt:"250 g" }, { q:500, txt:"½ kg" }, { q:1000, txt:"1 kg" }];
 function mermas(){
   $("#main").innerHTML = `<form class="card" id="fme" novalidate><h2>Merma</h2><p class="sub">Lo que no se pudo vender.</p>
-  <label for="p">Producto</label><input id="p" type="search" placeholder="Escribe parte del nombre" autocomplete="off" enterkeyhint="search" aria-controls="pl">
-  <div class="plista" id="pl" role="group" aria-label="Todos los productos"></div>
+  ${selectorHTML("Todos los productos")}
   <label for="q" id="ql">Cantidad (unidades)</label>
   <div class="cant"><button type="button" class="ico" id="qm" aria-label="Restar">${ICO.menos}</button><div class="num"><input id="q" type="number" inputmode="numeric" min="0" step="1" placeholder="0" enterkeyhint="done"><span id="qu" aria-hidden="true" hidden>g</span></div><button type="button" class="ico" id="qp" aria-label="Sumar">${ICO.mas}</button></div>
   <div class="rapidas" id="qr"></div>
@@ -787,10 +786,8 @@ function mermas(){
   <details class="opc"><summary><span>Más opciones<small>Cambiar la fecha</small></span>${ICO.abajo}</summary>
   <label for="d">Fecha</label><input id="d" type="date" value="${hoy()}"></details>
   <div class="fijo"><p class="total" id="aviso" aria-live="polite"></p><button class="btn" id="go" type="submit">Guardar merma</button></div></form>${lista("L","Mermas de hoy")}`;
-  // El buscador solo filtra la lista; el producto elegido queda en `sel` (tocando la lista o escribiendo el nombre exacto).
-  const todos=S.productos;
-  let sel=null;
-  const prod=()=>sel, peso=()=>sel?.unidad_venta==="g";
+  let prod=()=>null;
+  const peso=()=>prod()?.unidad_venta==="g";
   const motivo=()=>document.querySelector("input[name=motivo]:checked")?.value||"";
   const aviso=()=>{ const p=prod(), q=parseFloat($("#q").value)||0, m=motivo(), g=peso();
     $("#qk").textContent = g && q>0 ? kgEquiv(q) : ""; $("#qk").hidden = !$("#qk").textContent;
@@ -804,18 +801,11 @@ function mermas(){
     $("#qu").hidden = !g; $("#q").step = g ? "50" : "1";
     $("#qr").innerHTML=op.map((o,i)=>`<button type="button" data-i="${i}">${o.txt||o.q}</button>`).join("");
     $("#qr").querySelectorAll("button").forEach(b=>b.onclick=()=>{ $("#q").value=op[b.dataset.i].q; aviso(); }); };
-  const marcar=()=>document.querySelectorAll("#pl button").forEach(b=>b.setAttribute("aria-pressed", String(!!sel && b.dataset.id===sel.id)));
-  const filtrar=()=>{ const t=norm($("#p").value), fs=todos.filter(p=>!t || norm(p.nombre).includes(t));
-    $("#pl").innerHTML = fs.length ? fs.map(p=>`<button type="button" data-id="${p.id}" aria-pressed="${String(sel?.id===p.id)}">${esc(p.nombre)}</button>`).join("")
-      : `<p class="sub">No hay ningún producto con «${esc($("#p").value.trim())}». Prueba con otra parte del nombre.</p>`;
-    $("#pl").querySelectorAll("button").forEach(b=>b.onclick=()=>elegir(todos.find(p=>p.id===b.dataset.id))); };
+  // Al elegir, el modo (gramos o unidades) cambia al instante, antes de bajar hasta la cantidad.
   // De unidades a gramos (o al revés) se limpia la cantidad: no arrastrar el número.
-  const elegir=p=>{ const antes=sel ? peso() : null; sel=p||null;
-    if(sel && antes!==null && antes!==peso()) $("#q").value="";
-    marcar(); modo(); aviso(); };
-  $("#p").oninput=()=>{ filtrar(); const p=findProd($("#p").value); if(p) elegir(p); };
-  $("#p").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); const b=$("#pl button"); if(b && $("#pl").querySelectorAll("button").length===1) b.click(); $("#q").focus(); } };
-  filtrar();
+  prod=selectorProducto(S.productos, (p,antes)=>{
+    if(antes && (antes.unidad_venta==="g")!==(p.unidad_venta==="g")) $("#q").value="";
+    modo(); aviso(); });
   $("#q").oninput=aviso; $("#q").onfocus=e=>e.target.select();
   $("#mo").onchange=aviso;
   const mover=d=>{ const q=parseFloat($("#q").value)||0, paso=peso()?50:1; $("#q").value=Math.max(paso,q+d*paso); aviso(); };
