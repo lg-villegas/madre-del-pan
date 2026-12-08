@@ -237,6 +237,15 @@ function masaYCosto(p,q){
 // Costo de materia prima de UNA unidad, como lo guarda la base en produccion.costo_unitario (4 decimales).
 // null si no se puede calcular entero.
 const costoUnidad = p => { const mc=masaYCosto(p,1); return mc && mc.costo!==null ? Math.round(mc.costo*10000)/10000 : null; };
+// Pérdida de una merma, a costo: elaborados, materia prima de la receta (igual que en Producción);
+// reventa, costo_reventa × cantidad (por gramo en los de peso, por unidad en los demás). null si no hay
+// costo: entonces no se muestra ni se guarda ningún monto.
+function perdidaMerma(p,q){
+  if(!p || !(q>0)) return null;
+  if(p.tipo==="elaborado") return masaYCosto(p,q)?.costo ?? null;
+  if(p.tipo==="reventa" && p.costo_reventa!=null && isFinite(Number(p.costo_reventa))) return Number(p.costo_reventa)*q;
+  return null;
+}
 const gramosTxt = g => Math.round(g).toLocaleString("es-CL")+" g";
 const rapidasDe = p => (p && RAPIDAS_PRODUCTO[p.id] || (p?.unidad_venta==="g" ? RAPIDAS_PESO : RAPIDAS_UNIDAD))
   .map(o => typeof o==="number" ? { q:o } : o);
@@ -284,7 +293,7 @@ async function start(){
   if(!m || !m.length){ return sinNegocio(); }
   S.negocio = m[0].negocio_id; S.rol = m[0].rol; S.nombreNeg = m[0].negocios?.nombre || "Madre del Pan";
   const [p,i,r,rc] = await Promise.all([
-    sb.from("productos").select("id,nombre,categoria,precio_venta,unidad_venta,tipo,peso_unitario,receta_id").eq("activo",true).order("nombre"),
+    sb.from("productos").select("id,nombre,categoria,precio_venta,unidad_venta,tipo,peso_unitario,receta_id,costo_reventa").eq("activo",true).order("nombre"),
     sb.from("insumos").select("id,nombre,unidad_base,costo_unitario").eq("activo",true).order("nombre"),
     sb.from("recetas").select("id,nombre,rendimiento,merma_pct"),
     sb.from("receta_componentes").select("receta_id,insumo_id,subreceta_id,cantidad").limit(5000)
@@ -751,7 +760,8 @@ function mermas(){
   const prod=()=>findProd($("#p").value), peso=()=>prod()?.unidad_venta==="g";
   const motivo=()=>document.querySelector("input[name=motivo]:checked")?.value||"";
   const aviso=()=>{ const p=prod(), q=parseFloat($("#q").value)||0, m=motivo();
-    $("#aviso").innerHTML = p && q>0 ? `<b>${esc(cantTxt(q,p.unidad_venta))} de ${esc(p.nombre)}</b>${m?" · "+esc(m.toLowerCase()):""}` : ""; };
+    const pe=perdidaMerma(p,q);
+    $("#aviso").innerHTML = p && q>0 ? `<b>${esc(cantTxt(q,p.unidad_venta))} de ${esc(p.nombre)}</b>${m?" · "+esc(m.toLowerCase()):""}${pe!==null?` · pérdida aprox. <b>${clp(pe)}</b><small>A costo: lo que costó hacerlo o comprarlo.</small>`:"<small>Sin costo guardado para este producto: se registra sin monto.</small>"}` : ""; };
   const rapidas=()=>{ const g=peso(), op=(g?RAPIDAS_MERMA_PESO:RAPIDAS_MERMA).map(o=>typeof o==="number"?{q:o}:o);
     $("#ql").textContent = g ? "Cantidad (gramos)" : "Cantidad (unidades)";
     $("#qr").innerHTML=op.map((o,i)=>`<button type="button" data-i="${i}">${o.txt||o.q}</button>`).join("");
@@ -772,15 +782,16 @@ function mermas(){
     if(!p) return toast("Falta el producto: escribe su nombre y elígelo de la lista.");
     if(!(q>0)) return toast(peso() ? "Falta la cantidad en gramos: usa + o los botones de abajo." : "Falta la cantidad: usa + o los botones de abajo.");
     if(!m) return toast("Falta el motivo: toca uno de los botones, por ejemplo «Quemado» u «Otro».");
-    guardar($("#go"),"mermas",{ fecha:$("#d").value, producto_id:p.id, producto_texto:p.nombre, cantidad:q, motivo:m, origen:"app" },`Merma guardada: ${cantTxt(q,p.unidad_venta)} de ${p.nombre}`);
+    guardar($("#go"),"mermas",{ fecha:$("#d").value, producto_id:p.id, producto_texto:p.nombre, cantidad:q, motivo:m, costo_total:(pe=>pe===null?null:Math.round(pe*100)/100)(perdidaMerma(p,q)), origen:"app" },`Merma guardada: ${cantTxt(q,p.unidad_venta)} de ${p.nombre}`);
   };
   {
      const u=f=>S.productos.find(x=>x.id===f.producto_id)?.unidad_venta||"u";
-     cargarLista("L","mermas",sb.from("mermas").select("id,fecha,cantidad,motivo,producto_id,producto_texto").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100),
-       f=>`${esc(f.producto_texto)} · ${cantTxt(f.cantidad,u(f))}${f.motivo?`<small>${esc(f.motivo)}</small>`:""}`,{
+     cargarLista("L","mermas",sb.from("mermas").select("id,fecha,cantidad,motivo,costo_total,producto_id,producto_texto").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100),
+       f=>`${esc(f.producto_texto)} · ${cantTxt(f.cantidad,u(f))}<small>${[f.motivo?esc(f.motivo):"", f.costo_total!=null?`pérdida ≈ ${clp(f.costo_total)}`:""].filter(Boolean).join(" · ")}</small>`,{
        que:f=>`${f.producto_texto||""}, ${cantTxt(f.cantidad,u(f))}`,
        vacio:"Todavía no hay mermas hoy.",
-       resumen:fs=>{ const n=fs.length; return `<p class="resumen">Hoy van ${n} ${n===1?"merma registrada":"mermas registradas"}.</p>`; } });
+       resumen:fs=>{ const n=fs.length, con=fs.filter(f=>f.costo_total!=null), sin=n-con.length, tot=con.reduce((a,f)=>a+Number(f.costo_total),0);
+         return `<p class="resumen">Hoy van ${n} ${n===1?"merma registrada":"mermas registradas"}${con.length?`, con una pérdida aprox. de ${clp(tot)}${sin?` (sin contar ${sin} sin costo)`:""}`:""}.</p>`; } });
   }
 }
 // ---------- compras y gastos ----------
