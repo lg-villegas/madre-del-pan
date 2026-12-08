@@ -122,6 +122,27 @@ function cantTxt(q, unidad){
   if(unidad==="g") return q>=1000 ? (q/1000).toLocaleString("es-CL",{maximumFractionDigits:2})+" kg" : q.toLocaleString("es-CL")+" g";
   return q.toLocaleString("es-CL")+(q===1?" unidad":" unidades");
 }
+// Cantidades rápidas propias de algunos productos, por su id en Supabase (así no dependen de cómo
+// se escriba el nombre). Un número pone esa cantidad. Un botón con `total` es un paquete: pone la
+// cantidad en unidades y el total exacto cobrado. Los demás productos usan 1, 2 y 3; los que se
+// venden por peso, ¼ kg a 2 kg.
+const INTEGRAL = [4, 6, 8];
+const RAPIDAS_PRODUCTO = {
+  "1bf83385-d88c-4103-909a-71010f275e4f": [5, 10, 20],            // Frances
+  "98e78597-95d3-40d4-a0d9-cf9f8e79c506": [                       // Dulce: paquetes de 6 a $2.000
+    { q:6,  total:2000, txt:"1 paquete" },
+    { q:12, total:4000, txt:"2 paquetes" },
+    { q:18, total:6000, txt:"3 paquetes" },
+  ],
+  "149aea45-3891-48dd-b31f-927e2dac026c": [8, 10, 16, 20],        // Pan de Oregano
+  "771e8ed3-6ec9-48f6-b361-2642f2aded79": INTEGRAL,               // Multigrano
+  "7886917c-25e3-4eec-9637-c6b6e85d03e8": INTEGRAL,               // Multigrano pasas
+  "2a988a46-3784-4328-b750-202701e7d244": INTEGRAL,               // Pan de centeno
+};
+const RAPIDAS_UNIDAD = [1, 2, 3];
+const RAPIDAS_PESO = [{ q:250, txt:"¼ kg" }, { q:500, txt:"½ kg" }, { q:1000, txt:"1 kg" }, { q:2000, txt:"2 kg" }];
+const rapidasDe = p => (p && RAPIDAS_PRODUCTO[p.id] || (p?.unidad_venta==="g" ? RAPIDAS_PESO : RAPIDAS_UNIDAD))
+  .map(o => typeof o==="number" ? { q:o } : o);
 const PAGO = { efectivo:"Efectivo", transbank:"Transbank", transferencia:"Transferencia", debe:"Fiado" };
 const gestor = () => S.rol === "dueno" || S.rol === "encargado";
 // Aviso abajo. Con `accion` ({txt, fn, ms}) lleva un botón, por ejemplo "Deshacer", y dura más.
@@ -428,22 +449,29 @@ function ventas(){
   <div class="fijo"><p class="total" id="aviso" aria-live="polite"></p><button class="btn" id="go" type="submit">Guardar venta</button></div></form>${lista("L","Ventas de hoy")}`;
   const unidad=()=>findProd($("#p").value)?.unidad_venta==="g"?"g":"u";
   const paso=()=>unidad()==="g"?100:1;
-  const rapidas=()=>{ const g=unidad()==="g";
-    const op=g?[[250,"¼ kg"],[500,"½ kg"],[1000,"1 kg"],[2000,"2 kg"]]:[[2,"2"],[3,"3"],[6,"6"],[12,"12"]];
-    $("#qr").innerHTML=op.map(([v,t])=>`<button type="button" data-v="${v}">${t}</button>`).join("");
-    $("#qr").querySelectorAll("button").forEach(b=>b.onclick=()=>{ $("#q").value=b.dataset.v; aviso(); }); };
+  // Paquete elegido con un botón (cantidad y total exacto). Se suelta si cambia la cantidad, el
+  // producto o si se escribe otro total, para que nunca quede un total que no corresponde.
+  let paquete=null;
+  const soltarPaquete=()=>{ if(paquete && $("#t").value===String(paquete.total)) $("#t").value=""; paquete=null; };
+  const rapidas=()=>{ const op=rapidasDe(findProd($("#p").value));
+    $("#qr").innerHTML=op.map((o,i)=>`<button type="button" data-i="${i}">${esc(o.txt||String(o.q))}</button>`).join("");
+    $("#qr").querySelectorAll("button").forEach(b=>b.onclick=()=>{ const o=op[b.dataset.i];
+      $("#q").value=o.q;
+      if(o.total!=null){ paquete=o; $("#t").value=o.total; } else soltarPaquete();
+      aviso(); }); };
   // Total estimado con el precio de lista, en una frase: "Total: $7.500 · 3 unidades a $2.500".
   const aviso=()=>{ const p=findProd($("#p").value), q=parseFloat($("#q").value)||0, t=$("#t").value;
     const pu=p&&p.precio_venta? (p.unidad_venta==="g"? `${clp(p.precio_venta*1000)} el kilo` : `${clp(p.precio_venta)}`) : "";
-    $("#aviso").innerHTML = !p ? "" : t!=="" ? `Total: <b>${clp(t)}</b> · precio cambiado` : p.precio_venta&&q>0 ? `Total: <b>${clp(p.precio_venta*q)}</b> · ${cantTxt(q,p.unidad_venta)} a ${pu}` : "";
+    $("#aviso").innerHTML = !p ? "" : paquete && t===String(paquete.total) ? `Total: <b>${clp(t)}</b> · ${esc(paquete.txt)}, ${cantTxt(paquete.q,p.unidad_venta)}` : t!=="" ? `Total: <b>${clp(t)}</b> · precio cambiado` : p.precio_venta&&q>0 ? `Total: <b>${clp(p.precio_venta*q)}</b> · ${cantTxt(q,p.unidad_venta)} a ${pu}` : "";
     $("#ql").textContent = unidad()==="g" ? "Cantidad (gramos)" : "Cantidad (unidades)";
     $("#t").placeholder = p&&p.precio_venta&&q>0 ? `Se calcula solo: ${clp(p.precio_venta*q)}` : "Se calcula solo"; };
   rapidas();
-  $("#p").oninput=()=>{ aviso(); rapidas(); };
-  $("#q").oninput=aviso; $("#t").oninput=aviso;
+  const fueraDePaquete=()=>{ if(paquete && parseFloat($("#q").value)!==paquete.q) soltarPaquete(); };
+  $("#p").oninput=()=>{ soltarPaquete(); aviso(); rapidas(); };
+  $("#q").oninput=()=>{ fueraDePaquete(); aviso(); }; $("#t").oninput=()=>{ paquete=null; aviso(); };
   $("#p").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); $("#q").focus(); } };
   $("#q").onfocus=e=>e.target.select();
-  const mover=d=>{ const q=parseFloat($("#q").value)||0, n=Math.max(paso(), q+d*paso()); $("#q").value=n; aviso(); };
+  const mover=d=>{ const q=parseFloat($("#q").value)||0, n=Math.max(paso(), q+d*paso()); $("#q").value=n; fueraDePaquete(); aviso(); };
   $("#qm").onclick=()=>mover(-1); $("#qp").onclick=()=>mover(1);
   // Fiado sin nombre no sirve: no se sabría a quién cobrarle. Por eso el nombre es obligatorio.
   const errCliente=m=>{ $("#ce").textContent=m||""; $("#ce").classList.toggle("hide",!m); $("#c").setAttribute("aria-invalid",m?"true":"false"); };
