@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-08T04:28:04.993Z",
+        "reason": "Documented brand background: DESIGN.md 'Pan del día' world names #f6efe6 'Miga'; the user chose that name and North Star during /impeccable document"
+      }
+    ]
+  }
+}

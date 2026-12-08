@@ -1,0 +1,338 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-08T04:35:21.470Z",
+  "title": "Design System: Madre del Pan",
+  "extensions": {
+    "colorMeta": {
+      "corteza-tostada": {
+        "role": "primary",
+        "displayName": "Corteza tostada",
+        "canonical": "#7a4a21",
+        "tonalRamp": [
+          "#25160a",
+          "#3d2511",
+          "#553417",
+          "#7a4a21",
+          "#a28064",
+          "#c3ae9b",
+          "#ded2c8",
+          "#f2ede9"
+        ]
+      },
+      "miga": {
+        "role": "neutral",
+        "displayName": "Miga",
+        "canonical": "#f6efe6",
+        "tonalRamp": [
+          "#4a4845",
+          "#7b7873",
+          "#aca7a1",
+          "#f6efe6",
+          "#f9f4ee",
+          "#fbf8f4",
+          "#fdfbf9",
+          "#fefdfd"
+        ]
+      },
+      "corteza-quemada": {
+        "role": "neutral",
+        "displayName": "Corteza quemada",
+        "canonical": "#2a2118",
+        "tonalRamp": [
+          "#0d0a07",
+          "#15110c",
+          "#1d1711",
+          "#2a2118",
+          "#6a645d",
+          "#9f9b97",
+          "#cac8c5",
+          "#eae9e8"
+        ]
+      },
+      "ceniza": {
+        "role": "neutral",
+        "displayName": "Ceniza",
+        "canonical": "#5a4c3f",
+        "tonalRamp": [
+          "#1b1713",
+          "#2d2620",
+          "#3f352c",
+          "#5a4c3f",
+          "#8c8279",
+          "#b5aea7",
+          "#d6d2cf",
+          "#efedeb"
+        ]
+      },
+      "salvado": {
+        "role": "neutral",
+        "displayName": "Salvado",
+        "canonical": "#e4d8c9",
+        "tonalRamp": [
+          "#44413c",
+          "#726c65",
+          "#a0978d",
+          "#e4d8c9",
+          "#ece4d9",
+          "#f3ede7",
+          "#f8f5f2",
+          "#fcfbfa"
+        ]
+      },
+      "blanco": {
+        "role": "neutral",
+        "displayName": "Blanco",
+        "canonical": "#ffffff"
+      },
+      "verde-listo": {
+        "role": "status",
+        "displayName": "Verde listo",
+        "canonical": "#2f7d4f",
+        "tonalRamp": [
+          "#0e2618",
+          "#183f28",
+          "#215837",
+          "#2f7d4f",
+          "#6da484",
+          "#a1c5b0",
+          "#cbdfd3",
+          "#eaf2ed"
+        ]
+      },
+      "verde-listo-fondo": {
+        "role": "status",
+        "displayName": "Verde listo (fondo)",
+        "canonical": "#e6f4ea"
+      },
+      "rojo-horno": {
+        "role": "status",
+        "displayName": "Rojo horno",
+        "canonical": "#b3261e",
+        "tonalRamp": [
+          "#360b09",
+          "#5a130f",
+          "#7d1b15",
+          "#b3261e",
+          "#ca6762",
+          "#dd9d9a",
+          "#ecc9c7",
+          "#f7e9e9"
+        ]
+      },
+      "rojo-horno-fondo": {
+        "role": "status",
+        "displayName": "Rojo horno (fondo)",
+        "canonical": "#fbe9e7"
+      },
+      "dorado": {
+        "role": "ornament",
+        "displayName": "Dorado",
+        "canonical": "#e8b668",
+        "tonalRamp": [
+          "#46371f",
+          "#745b34",
+          "#a27f49",
+          "#e8b668",
+          "#efcc95",
+          "#f5debb",
+          "#f9edd9",
+          "#fdf8f0"
+        ]
+      },
+      "logo-tinta": {
+        "role": "brand-asset",
+        "displayName": "Tinta del logo",
+        "canonical": "#a3540e"
+      },
+      "placeholder": {
+        "role": "neutral",
+        "displayName": "Placeholder",
+        "canonical": "#776a5d"
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Stat values (24px bold, tabular figures)."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Card headings and the header business name (20px bold)."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Base size: field values, list rows, links, toast (18px)."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Main action label (18px bold)."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field labels, void action, tabs (16px semibold)."
+      },
+      "secondary": {
+        "displayName": "Secondary",
+        "purpose": "Subtitles, list metadata, captions, messages (16px, ceniza)."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "toast-fade",
+        "value": "opacity 0.25s ease",
+        "purpose": "Toast fade in and out; visible about 2.2s."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "column-max",
+        "value": "640px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Full-width main action, one per card.",
+      "html": "<button class=\"ds-btn\">Registrar venta</button>",
+      "css": ".ds-btn{width:100%;padding:15px;border:0;border-radius:12px;background:#7a4a21;color:#fff;font:700 18px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;cursor:pointer}.ds-btn:hover{background:#553417}.ds-btn:focus-visible{outline:3px solid #7a4a21;outline-offset:2px}.ds-btn:disabled{opacity:.5}"
+    },
+    {
+      "name": "Link Button",
+      "kind": "button",
+      "refersTo": "button-link",
+      "description": "Secondary text action such as Crear cuenta nueva.",
+      "html": "<button class=\"ds-link\">Crear cuenta nueva</button>",
+      "css": ".ds-link{background:none;border:0;color:#7a4a21;text-decoration:underline;text-underline-offset:3px;padding:10px 8px;font:18px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;cursor:pointer}.ds-link:focus-visible{outline:3px solid #7a4a21;outline-offset:2px}"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Label over a full-width input.",
+      "html": "<label class=\"ds-lbl\">Producto</label><input class=\"ds-in\" placeholder=\"Marraqueta\">",
+      "css": ".ds-lbl{display:block;font:600 16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#2a2118;margin:16px 0 6px}.ds-in{width:100%;box-sizing:border-box;padding:12px;border:1px solid #e4d8c9;border-radius:10px;font:18px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#2a2118;background:#fff;caret-color:#7a4a21}.ds-in::placeholder{color:#776a5d}.ds-in:focus-visible{outline:3px solid #7a4a21;outline-offset:2px}"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "White surface on cream holding one job.",
+      "html": "<div class=\"ds-page\"><div class=\"ds-card\"><h2 class=\"ds-h\">Nueva venta</h2><p class=\"ds-sub\">Registra lo que se vendió</p></div></div>",
+      "css": ".ds-page{background:#f6efe6;padding:14px}.ds-card{background:#fff;border:1px solid #e4d8c9;border-radius:14px;padding:16px;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#2a2118}.ds-h{font-size:20px;line-height:1.25;margin:0 0 6px}.ds-sub{color:#5a4c3f;font-size:16px;margin:0}"
+    },
+    {
+      "name": "Stat Tiles",
+      "kind": "custom",
+      "refersTo": "kpi-tile",
+      "description": "Two-up summary figures on cream inside a card.",
+      "html": "<div class=\"ds-kpi\"><div><b>$184.500</b><span>Ventas de hoy</span></div><div><b>12</b><span>Mermas</span></div></div>",
+      "css": ".ds-kpi{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}.ds-kpi div{background:#f6efe6;border-radius:12px;padding:12px}.ds-kpi b{display:block;font-size:24px;line-height:1.25;color:#2a2118;font-variant-numeric:tabular-nums}.ds-kpi span{font-size:16px;color:#5a4c3f}"
+    },
+    {
+      "name": "Ledger Row",
+      "kind": "custom",
+      "refersTo": "list-row",
+      "description": "Logged entry with void action.",
+      "html": "<div class=\"ds-item\"><div>3 Marraquetas · $1.500<small>Efectivo · 09:42</small></div><button>Anular</button></div>",
+      "css": ".ds-item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;font:18px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#2a2118;font-variant-numeric:tabular-nums}.ds-item small{display:block;color:#5a4c3f;font-size:16px}.ds-item button{min-width:48px;min-height:48px;padding:0 4px 0 12px;border:0;background:none;color:#b3261e;font:600 16px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;cursor:pointer}.ds-item button:focus-visible{outline:3px solid #7a4a21;border-radius:6px}"
+    },
+    {
+      "name": "Messages",
+      "kind": "custom",
+      "refersTo": "message-error",
+      "description": "Inline error and success messages.",
+      "html": "<div class=\"ds-msg ds-err\">Correo o contraseña incorrectos</div><div class=\"ds-msg ds-ok\">Revisa tu correo para confirmar la cuenta</div>",
+      "css": ".ds-msg{padding:12px 14px;border-radius:10px;margin:12px 0;font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}.ds-err{background:#fbe9e7;color:#b3261e}.ds-ok{background:#e6f4ea;color:#2f7d4f}"
+    },
+    {
+      "name": "Bottom Bar",
+      "kind": "nav",
+      "refersTo": "nav-tab",
+      "description": "Thumb-reach section bar, up to four items.",
+      "html": "<nav class=\"ds-bar\"><button class=\"ds-on\" aria-current=\"page\">Ventas</button><button>Producción</button><button>Mermas</button><button>Más</button></nav>",
+      "css": ".ds-bar{display:flex;background:#fff;border-top:1px solid #e4d8c9}.ds-bar button{flex:1 1 0;min-height:63px;border:0;border-top:3px solid transparent;background:none;font:16px/1.2 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#5a4c3f;cursor:pointer}.ds-bar button:hover{color:#7a4a21}.ds-bar button:focus-visible{outline:3px solid #7a4a21;outline-offset:-3px}.ds-bar .ds-on{color:#7a4a21;border-top-color:#7a4a21;font-weight:700;background:#f6efe6}"
+    },
+    {
+      "name": "Quantity Stepper",
+      "kind": "custom",
+      "refersTo": "stepper",
+      "description": "− / + with quick amounts.",
+      "html": "<div class=\"ds-cant\"><button aria-label=\"Uno menos\"><svg viewBox=\"0 0 24 24\"><path d=\"M5 12h14\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg></button><input value=\"3\"><button aria-label=\"Uno más\"><svg viewBox=\"0 0 24 24\"><path d=\"M12 5v14M5 12h14\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg></button></div><div class=\"ds-rap\"><button>2</button><button>3</button><button>6</button><button>12</button></div>",
+      "css": ".ds-cant{display:grid;grid-template-columns:64px 1fr 64px;gap:8px;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}.ds-cant button{display:flex;align-items:center;justify-content:center;min-height:56px;border:1px solid #e4d8c9;border-radius:12px;background:#f6efe6;color:#7a4a21;cursor:pointer}.ds-cant svg{width:26px;height:26px}.ds-cant button:focus-visible{outline:3px solid #7a4a21;outline-offset:2px}.ds-cant input{min-height:56px;text-align:center;font:700 24px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;border:1px solid #e4d8c9;border-radius:10px;color:#2a2118}.ds-rap{display:flex;gap:8px;margin-top:8px}.ds-rap button{flex:1;min-height:48px;border:1px solid #e4d8c9;border-radius:10px;background:#fff;font:600 16px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#2a2118;cursor:pointer}.ds-rap button:hover{border-color:#7a4a21}"
+    },
+    {
+      "name": "Choice Buttons",
+      "kind": "chip",
+      "refersTo": "choice",
+      "description": "2×2 radio buttons for payment method.",
+      "html": "<div class=\"ds-pagos\"><label><input type=\"radio\" name=\"dsf\" checked><span>Efectivo</span></label><label><input type=\"radio\" name=\"dsf\"><span>Transbank</span></label><label><input type=\"radio\" name=\"dsf\"><span>Transferencia</span></label><label><input type=\"radio\" name=\"dsf\"><span>Fiado (debe)</span></label></div>",
+      "css": ".ds-pagos{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}.ds-pagos label{position:relative}.ds-pagos input{position:absolute;opacity:0}.ds-pagos span{display:flex;align-items:center;justify-content:center;min-height:56px;border:1px solid #e4d8c9;border-radius:12px;background:#fff;font-size:18px;font-weight:600;color:#2a2118;cursor:pointer}.ds-pagos input:checked+span{border:2px solid #7a4a21;background:#f6efe6;color:#7a4a21;font-weight:700}.ds-pagos input:focus-visible+span{outline:3px solid #7a4a21;outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Pan del día",
+    "overview": "The app should feel like the day's bread: a toasted crust around a soft, cream-colored crumb. It is warm, honest and has nothing extra. A single deep crust brown carries the identity on the header, the main button and the active tab. Everything else sits on cream and white, the way bread sits on a floured counter. There are no gradients, photos, illustrations or ornaments. The warmth comes from the color temperature and the soft corners, never from decoration.\n\nThe interface is a single column on a phone. Content is stacked in white cards on a cream background, under a brown header and a sticky row of tabs. Each card holds one job: log a sale, log a batch, see today. Components feel warm and familiar. Corners are gently rounded, buttons are full width, and every color, even the greys, leans toward the bread's own browns.\n\nThis document records the system as it is built today. PRODUCT.md sets the stricter targets of large type and high contrast. Where today's values fall short of those targets, the Do's and Don'ts below say so, and new work moves toward the target rather than copying the shortfall.",
+    "keyCharacteristics": [
+      "One interface color, deep crust brown, used for text, links and the main action; the logo's burnt orange stays inside the logo.",
+      "Warm neutrals throughout: cream background, white cards, beige borders, brown-black text.",
+      "Flat surfaces with no shadows. Depth comes from the white card on the cream background and a hairline beige border.",
+      "Gentle corners that grow with the size of the element (8 → 10 → 12 → 14px).",
+      "The system font stack, so it reads as native on every phone."
+    ],
+    "rules": [
+      {
+        "name": "The Single Crust Rule",
+        "body": "Deep crust brown is the only interface color with weight on screen. It marks text, links and the one main action per card. Never use it for decoration or for a second competing action. Identity comes from the logo, not from a colored bar.",
+        "section": "colors"
+      },
+      {
+        "name": "The Warm Neutral Rule",
+        "body": "Every neutral leans toward bread brown. Never introduce cool greys or blue-tinted neutrals.",
+        "section": "colors"
+      },
+      {
+        "name": "The Logo On Light Rule",
+        "body": "The logo is always shown in its own ink on white. Never place it on deep crust brown or any dark surface, where its burnt orange disappears, and never recolor it.",
+        "section": "colors"
+      },
+      {
+        "name": "The No Tiny Text Rule",
+        "body": "Nothing goes below 16px, anywhere. The base size is 18px.",
+        "section": "typography"
+      },
+      {
+        "name": "The Floured Counter Rule",
+        "body": "Surfaces are flat. Separate them with the white–cream contrast and a hairline beige border, never with shadows.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Browser Surfaces Rule",
+        "body": "The caret and native controls (date picker, checkboxes) use crust brown. Selected text is highlighted in the golden loaf color, with brown-black text (8.5:1). Keyboard focus shows a 3px crust-brown outline, white on the brown header.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do keep deep crust brown for text, links, the one main action in each card and the active tab (the Single Crust Rule).",
+      "Do show `logo.png` in its own color on the white header (the Logo On Light Rule).",
+      "Do keep cards white on cream, with a 1px bran-beige border, 14px corners and 14px padding.",
+      "Do make main actions full-width crust-brown buttons, 12px corners, 18px bold.",
+      "Do keep every neutral warm: cream, beige and brown-black.",
+      "Do use 18px for anything read as content and 16px as the absolute floor, with text in brown-black or the darkened ash. These follow PRODUCT.md's large-type, high-contrast principle.",
+      "Do keep the 3px crust-brown focus outline on every interactive element.",
+      "Do keep the system font stack and the single 640px column.",
+      "Do put frequent actions in the bottom third of the screen. Use buttons (steppers, choice buttons, quick amounts) instead of typing or dropdowns wherever the options are few."
+    ],
+    "donts": [
+      "Don't bring back the old light ash (`#8a7d70`, 4.0:1) or any grey under 7:1 for text. The placeholder color is for hints inside empty fields only.",
+      "Don't add sizes outside the 24 / 20 / 18 / 16px scale, and never go below 16px.",
+      "Don't add shadows, gradients, cool greys or a second brand color.",
+      "Don't use green or red for anything except status and the void action.",
+      "Don't use the golden loaf color for text, ever. It is ornament only until the final wheat yellow is chosen.",
+      "Don't put the logo on brown or any dark surface, and don't use its burnt orange for text or controls."
+    ]
+  }
+}
