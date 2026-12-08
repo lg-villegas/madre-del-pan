@@ -80,7 +80,8 @@ details.opc summary small{display:block;font-size:16px;font-weight:400;color:var
 .elegido{display:flex;align-items:center;gap:12px;min-height:60px;padding:6px 6px 6px 16px;border:2px solid var(--c);border-radius:12px;background:var(--c2)}
 .elegido[hidden]{display:none}
 .elegido b{flex:1;min-width:0;font-size:20px;line-height:1.25;color:var(--c);overflow-wrap:anywhere}
-.elegido button{flex:none;min-height:48px;padding:0 16px;border:1px solid var(--b);border-radius:10px;background:#fff;color:var(--c);font-size:16px;font-weight:700}
+.elegido button{flex:none;min-height:48px;padding:0 16px;border:1px solid var(--b);border-radius:8px;background:#fff;color:var(--c);font-size:16px;font-weight:600}
+@media (hover:hover){.elegido button:hover{border-color:var(--c)}}
 .total small{display:block;font-size:16px;color:var(--g)}
 .gramos{margin:8px 0 0;font-size:16px;color:var(--g);font-variant-numeric:tabular-nums;text-wrap:pretty}
 .gramos b{font-size:24px;color:var(--tx);margin-right:6px}
@@ -388,7 +389,6 @@ function appView(){
   const bm=$("#bmas"); if(bm) bm.onclick=abrirMas;
   ({ventas,produccion,mermas,compras,resumen,importar,equipo})[S.tab]();
 }
-const prodOpts = () => `<datalist id="dlp">${S.productos.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>`;
 const insOpts = () => `<datalist id="dli">${S.insumos.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>`;
 function findProd(txt){ const n=norm(txt); return S.productos.find(p=>norm(p.nombre)===n); }
 function findIns(txt){ const n=norm(txt); return S.insumos.find(p=>norm(p.nombre)===n); }
@@ -575,8 +575,8 @@ async function guardar(btn, tabla, fila, ok){
 // ---------- ventas ----------
 function ventas(){
   const pago=(v,t,on)=>`<label><input type="radio" name="f" value="${v}"${on?" checked":""}><span>${t}</span></label>`;
-  $("#main").innerHTML = `<form class="card" id="fv" novalidate><h2>Nueva venta</h2>${prodOpts()}
-  <label for="p">Producto</label><input id="p" list="dlp" placeholder="Escribe para buscar" autocomplete="off" enterkeyhint="next">
+  $("#main").innerHTML = `<form class="card" id="fv" novalidate><h2>Nueva venta</h2>
+  ${selectorHTML("Todos los productos")}
   <fieldset class="pagos modo hide" id="modo"><legend>Cómo lo pide el cliente</legend><label><input type="radio" name="modo" value="peso" checked><span>Por peso</span></label><label><input type="radio" name="modo" value="monto"><span>Por monto</span></label></fieldset>
   <div id="pormonto" class="hide"><label for="mo">Monto que pagó</label>
   <div class="pesa"><span aria-hidden="true">$</span><input id="mo" type="number" inputmode="numeric" min="0" step="1" enterkeyhint="done" aria-describedby="mog"></div>
@@ -593,20 +593,21 @@ function ventas(){
   <div id="tw"><label for="t">Total cobrado <span class="opcional">(solo si fue otro precio)</span></label><input id="t" type="number" inputmode="numeric" min="0" placeholder="Se calcula solo" enterkeyhint="done"></div>
   <label for="c" id="cl">Cliente <span class="opcional">(opcional)</span></label><input id="c" autocomplete="off" maxlength="60" enterkeyhint="done" aria-describedby="ce"><p class="msg err hide" id="ce"></p></details>
   <div class="fijo"><p class="total" id="aviso" aria-live="polite"></p><button class="btn" id="go" type="submit">Guardar venta</button></div></form>${lista("L","Ventas de hoy")}`;
-  const unidad=()=>findProd($("#p").value)?.unidad_venta==="g"?"g":"u";
+  let prod=()=>null;                 // el producto elegido en el selector
+  const unidad=()=>prod()?.unidad_venta==="g"?"g":"u";
   const paso=()=>unidad()==="g"?100:1;
   // Paquete elegido con un botón (cantidad y total exacto). Se suelta si cambia la cantidad, el
   // producto o si se escribe otro total, para que nunca quede un total que no corresponde.
   let paquete=null, modo="peso";   // modo: "peso" o "monto" (selector de productos por peso)
   const soltarPaquete=()=>{ if(paquete && $("#t").value===String(paquete.total)) $("#t").value=""; paquete=null; };
-  const rapidas=()=>{ const op=rapidasDe(findProd($("#p").value));
+  const rapidas=()=>{ const op=rapidasDe(prod());
     $("#qr").innerHTML=op.map((o,i)=>`<button type="button" data-i="${i}">${esc(o.txt||String(o.q))}</button>`).join("");
     $("#qr").querySelectorAll("button").forEach(b=>b.onclick=()=>{ const o=op[b.dataset.i];
       $("#q").value=o.q; volverAlEstimado();
       if(o.total!=null){ paquete=o; $("#t").value=o.total; } else soltarPaquete();
       aviso(); }); };
   // Total estimado con el precio de lista, en una frase: "Total: $7.500 · 3 unidades a $2.500".
-  const aviso=()=>{ const p=findProd($("#p").value), q=parseFloat($("#q").value)||0, t=$("#t").value;
+  const aviso=()=>{ const p=prod(), q=parseFloat($("#q").value)||0, t=$("#t").value;
     const pu=p&&p.precio_venta? (p.unidad_venta==="g"? `${clp(p.precio_venta*1000)} el kilo` : `${clp(p.precio_venta)}`) : "";
     const pz=$("#pz").value, m=Number($("#mo").value)||0;
     $("#aviso").innerHTML = !p ? "" : modo==="monto" ? (m>0 && Number(p.precio_venta)>0 ? `Total: <b>${clp(m)}</b> · ≈ ${cantTxt(gramosPorMonto(p,m),"g")} a ${pu}` : "") : PESAJE[p.id] ? (pz!=="" ? `Total: <b>${clp(pz)}</b> · ${cantTxt(q,"u")}, ${pesoManual?"según balanza":"estimado"}` : "") : paquete && t===String(paquete.total) ? `Total: <b>${clp(t)}</b> · ${esc(paquete.txt)}, ${cantTxt(paquete.q,p.unidad_venta)}` : t!=="" ? `Total: <b>${clp(t)}</b> · precio cambiado` : p.precio_venta&&q>0 ? `Total: <b>${clp(p.precio_venta*q)}</b> · ${cantTxt(q,p.unidad_venta)} a ${pu}` : "";
@@ -616,7 +617,7 @@ function ventas(){
   // que marca la balanza. Si cambia la cantidad o el producto, vuelve al estimado, para que el número
   // a la vista siempre corresponda a lo que se está vendiendo.
   let pesoManual=false;
-  const pesaje=()=>{ const p=findProd($("#p").value), q=parseFloat($("#q").value)||0, es=!!(p&&PESAJE[p.id]);
+  const pesaje=()=>{ const p=prod(), q=parseFloat($("#q").value)||0, es=!!(p&&PESAJE[p.id]);
     $("#pesaje").classList.toggle("hide",!es); $("#tw").classList.toggle("hide",es);
     if(!es) return;
     if(!pesoManual) $("#pz").value = q>0 ? estimadoPesaje(p,q) : "";
@@ -630,7 +631,7 @@ function ventas(){
   rapidas();
   const fueraDePaquete=()=>{ if(paquete && parseFloat($("#q").value)!==paquete.q) soltarPaquete(); };
   // Selector "Por peso | Por monto". Al cambiar de producto vuelve a "Por peso".
-  const modoUI=()=>{ const p=findProd($("#p").value), puede=conMonto(p);
+  const modoUI=()=>{ const p=prod(), puede=conMonto(p);
     if(!puede) modo="peso";
     $("#modo").classList.toggle("hide",!puede);
     $("#fv").querySelector(`input[name=modo][value=${modo}]`).checked=true;
@@ -642,9 +643,13 @@ function ventas(){
       : m>0 ? `<b>≈ ${cantTxt(gramosPorMonto(p,m),"g")}</b> a ${clp(p.precio_venta*1000)} el kilo` : `Escribe los pesos que pagó; los gramos se calculan a ${clp(p.precio_venta*1000)} el kilo.`; };
   $("#fv").querySelectorAll("input[name=modo]").forEach(r=>r.onchange=()=>{ modo=r.value; if(modo==="peso") $("#mo").value=""; modoUI(); aviso(); });
   $("#mo").oninput=()=>{ modoUI(); aviso(); };
-  $("#p").oninput=()=>{ soltarPaquete(); volverAlEstimado(); modo="peso"; $("#mo").value=""; modoUI(); aviso(); rapidas(); };
+  // Al elegir otro producto se sueltan el paquete y el pesaje, y vuelve a «Por peso»; la cantidad se mantiene.
+  // «Cambiar» deja el formulario como recién abierto: cantidad 1, sin total, sin pesaje ni monto.
+  prod=selectorProducto(S.productos,
+    ()=>{ soltarPaquete(); volverAlEstimado(); modo="peso"; $("#mo").value=""; modoUI(); aviso(); rapidas(); },
+    ()=>{ paquete=null; $("#q").value="1"; $("#t").value=""; $("#pz").value=""; pesoManual=false; modo="peso"; $("#mo").value="";
+      modoUI(); pesaje(); aviso(); rapidas(); });
   $("#q").oninput=()=>{ fueraDePaquete(); volverAlEstimado(); aviso(); }; $("#t").oninput=()=>{ paquete=null; aviso(); };
-  $("#p").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); $("#q").focus(); } };
   $("#q").onfocus=e=>e.target.select();
   const mover=d=>{ const q=parseFloat($("#q").value)||0, n=Math.max(paso(), q+d*paso()); $("#q").value=n; fueraDePaquete(); volverAlEstimado(); aviso(); };
   $("#qm").onclick=()=>mover(-1); $("#qp").onclick=()=>mover(1);
@@ -656,8 +661,8 @@ function ventas(){
     $("#cl").innerHTML = f ? 'Nombre de quien debe <span class="opcional">(obligatorio)</span>' : 'Cliente <span class="opcional">(opcional)</span>'; });
   $("#fv").onsubmit=e=>{
     e.preventDefault();
-    const p=findProd($("#p").value); let q=parseFloat($("#q").value), tMonto=null;
-    if(!p) return toast("Falta el producto: escribe su nombre y tócalo en la lista.");
+    const p=prod(); let q=parseFloat($("#q").value), tMonto=null;
+    if(!p) return toast("Falta el producto: búscalo y tócalo en la lista.");
     if(modo==="monto"){ const m=Number($("#mo").value);
       if(!(Number(p.precio_venta)>0)) return toast(SIN_PRECIO);
       if(!(m>0)){ $("#mo").focus(); return toast("Falta el monto: escribe cuántos pesos pagó el cliente."); }
@@ -682,15 +687,17 @@ function ventas(){
          return `<p class="resumen">Hoy van ${n} ${n===1?"venta":"ventas"} por ${clp(tot)}${fi?`, de eso ${clp(fi)} es fiado`:""}.</p>`; } });
    });
 }
-// ---------- selector de producto (Producción y Mermas) ----------
-// Buscador con la lista completa a la vista. Se elige tocando, con Enter (el primero de la lista filtrada)
-// o solo, cuando el texto tiene 3 letras o más y deja un único producto. Al elegir, la lista se recoge en
-// una tarjeta con «Cambiar» y la pantalla baja lo justo para que se vea la cantidad.
+// ---------- selector de producto (Ventas, Producción y Mermas) ----------
+// Un solo componente para las tres pantallas. Buscador con la lista completa a la vista. Se elige tocando,
+// con Enter (el primero de la lista filtrada) o solo, cuando el texto tiene 3 letras o más y deja un único
+// producto. Al elegir, el buscador y la lista se recogen en una tarjeta con «Cambiar» y la pantalla baja
+// lo justo para que se vea la cantidad. «Cambiar» borra la elección, deja el buscador vacío con el foco y
+// la lista completa, y avisa a la pantalla (alCambiar) para que limpie lo que dependía del producto.
 const selectorHTML = aria => `<label for="p" id="plb">Producto</label>
   <div class="elegido" id="pe" hidden><b id="pen"></b><button type="button" id="pc">Cambiar</button></div>
   <div id="pb"><input id="p" type="search" placeholder="Escribe parte del nombre" autocomplete="off" enterkeyhint="search" aria-controls="pl">
   <div class="plista" id="pl" role="group" aria-label="${aria}"></div></div>`;
-function selectorProducto(todos, alElegir){
+function selectorProducto(todos, alElegir, alCambiar){
   let sel=null, fs=todos;
   const filtrar=()=>{ const t=norm($("#p").value); fs=todos.filter(p=>!t || norm(p.nombre).includes(t));
     $("#pl").innerHTML = fs.length ? fs.map(p=>`<button type="button" data-id="${p.id}" aria-pressed="${String(sel?.id===p.id)}">${esc(p.nombre)}</button>`).join("")
@@ -707,8 +714,8 @@ function selectorProducto(todos, alElegir){
     alElegir(p, antes);
     if(o.foco) o.foco.focus({ preventScroll:true }); else $("#pc").focus({ preventScroll:true });
     verCantidad(); };
-  $("#pc").onclick=()=>{ $("#pe").hidden=true; $("#pb").hidden=false; $("#p").value=""; filtrar();
-    ($("#pl button[aria-pressed=true]")||$("#pl button"))?.focus({ preventScroll:true }); };
+  $("#pc").onclick=()=>{ sel=null; $("#pe").hidden=true; $("#pb").hidden=false; $("#p").value=""; filtrar();
+    alCambiar?.(); $("#p").focus(); };
   $("#p").oninput=()=>{ filtrar(); if(norm($("#p").value).length>=3 && fs.length===1) elegir(fs[0]); };
   $("#p").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); if(fs.length) elegir(fs[0], { foco:$("#q") }); } };
   filtrar();
@@ -736,7 +743,8 @@ function produccion(){
     $("#aviso").innerHTML = !mc ? `${base} · ${cantTxt(q,"u")}`
       : mc.costo===null ? `${base} = ${gramosTxt(mc.gramos)} de masa<small>Sin costo: falta el costo de algún ingrediente de la receta.</small>`
       : `${base} = ${gramosTxt(mc.gramos)} de masa · materia prima aprox. <b>${clp(mc.costo)}</b><small>Solo ingredientes (con su merma), sin ganancia.</small>`; };
-  const prod=selectorProducto(S.productos.filter(p=>p.tipo!=="reventa"), ()=>{ rapidas(); aviso(); });
+  // «Cambiar»: sin producto no hay cálculo de masa ni costo, y vuelven las cantidades rápidas de siempre.
+  const prod=selectorProducto(S.productos.filter(p=>p.tipo!=="reventa"), ()=>{ rapidas(); aviso(); }, ()=>{ rapidas(); aviso(); });
   $("#q").oninput=aviso; $("#q").onfocus=e=>e.target.select();
   const mover=d=>{ const q=parseFloat($("#q").value)||0; $("#q").value=Math.max(1,q+d); aviso(); };
   $("#qm").onclick=()=>mover(-1); $("#qp").onclick=()=>mover(1);
@@ -805,7 +813,8 @@ function mermas(){
   // De unidades a gramos (o al revés) se limpia la cantidad: no arrastrar el número.
   prod=selectorProducto(S.productos, (p,antes)=>{
     if(antes && (antes.unidad_venta==="g")!==(p.unidad_venta==="g")) $("#q").value="";
-    modo(); aviso(); });
+    modo(); aviso(); },
+    ()=>{ $("#q").value=""; modo(); aviso(); });      // «Cambiar»: sin cantidad, de vuelta a unidades y sin pérdida
   $("#q").oninput=aviso; $("#q").onfocus=e=>e.target.select();
   $("#mo").onchange=aviso;
   const mover=d=>{ const q=parseFloat($("#q").value)||0, paso=peso()?50:1; $("#q").value=Math.max(paso,q+d*paso); aviso(); };
