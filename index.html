@@ -42,6 +42,9 @@ input[type=number]{font-variant-numeric:tabular-nums}
 .btn:disabled{opacity:.5}
 .cant{display:grid;grid-template-columns:64px 1fr 64px;gap:8px}
 .cant input{min-height:56px;text-align:center;font-size:24px;font-weight:700}
+.num{position:relative}
+.num input{width:100%;padding-left:40px;padding-right:40px}
+.num span{position:absolute;right:16px;top:50%;transform:translateY(-50%);font-size:20px;font-weight:700;color:var(--g);pointer-events:none}
 .ico{display:flex;align-items:center;justify-content:center;min-height:56px;border:1px solid var(--b);border-radius:12px;background:var(--c2);color:var(--c)}
 .ico svg{width:26px;height:26px}
 .rapidas{display:flex;gap:8px;margin-top:8px}
@@ -236,10 +239,22 @@ const costoUnidad = p => { const mc=masaYCosto(p,1); return mc && mc.costo!==nul
 // costo: entonces no se muestra ni se guarda ningún monto.
 function perdidaMerma(p,q){
   if(!p || !(q>0)) return null;
+  if(p.tipo==="elaborado" && p.unidad_venta==="g"){ const cg=costoGramoReceta(p.receta_id); return cg===null ? null : cg*q; }
   if(p.tipo==="elaborado") return masaYCosto(p,q)?.costo ?? null;
   if(p.tipo==="reventa" && p.costo_reventa!=null && isFinite(Number(p.costo_reventa))) return Number(p.costo_reventa)*q;
   return null;
 }
+// Por qué una merma queda sin monto, en palabras de la panadería.
+function sinCostoMotivo(p){
+  if(p.tipo==="reventa") return "Sin costo: este producto de reventa no tiene costo de compra guardado. Se registra sin monto.";
+  if(p.tipo==="elaborado"){
+    if(!p.receta_id) return "Sin costo: este producto no tiene receta guardada. Se registra sin monto.";
+    if(p.unidad_venta!=="g" && !(Number(p.peso_unitario)>0)) return "Sin costo: falta el peso por unidad del producto. Se registra sin monto.";
+    return "Sin costo: falta el costo de algún ingrediente de la receta. Se registra sin monto."; }
+  return "Sin costo: este producto no tiene costo guardado. Se registra sin monto.";
+}
+// Equivalencia en kilos cuando ayuda: "250 g = ¼ kg", "1.500 g = 1,5 kg". Vacío si no aporta.
+const kgEquiv = q => { const fr={250:"¼ kg",500:"½ kg",750:"¾ kg"}[q]; return fr ? `${gramosTxt(q)} = ${fr}` : q>=1000 ? `${gramosTxt(q)} = ${cantTxt(q,"g")}` : ""; };
 const gramosTxt = g => Math.round(g).toLocaleString("es-CL")+" g";
 const rapidasDe = p => (p && RAPIDAS_PRODUCTO[p.id] || (p?.unidad_venta==="g" ? RAPIDAS_PESO : RAPIDAS_UNIDAD))
   .map(o => typeof o==="number" ? { q:o } : o);
@@ -731,45 +746,63 @@ function produccion(){
   }
 }
 // ---------- mermas ----------
-// Motivo en botones grandes y sin ninguno marcado de entrada. Quesos, jamón, tocineta y natilla (los
-// productos que se venden por peso) se registran en gramos; el resto, en unidades.
+// Producto con buscador y la lista completa a la vista (elaborados y reventa). Al elegir uno que se vende
+// por gramo (quesos, jamón, tocineta, natilla) la pantalla entera pasa a gramos; el resto, en unidades.
+// Motivo en botones grandes y sin ninguno marcado de entrada.
 const MOTIVOS_MERMA = ["Accidente","Quemado","Estética","Prueba de producto","Añejo","Vencido","Otro"];
 const RAPIDAS_MERMA = [1, 2, 5, 10];
 const RAPIDAS_MERMA_PESO = [{ q:100, txt:"100 g" }, { q:250, txt:"250 g" }, { q:500, txt:"½ kg" }, { q:1000, txt:"1 kg" }];
 function mermas(){
-  $("#main").innerHTML = `<form class="card" id="fme" novalidate><h2>Merma</h2><p class="sub">Lo que no se pudo vender.</p>${prodOpts()}
-  <label for="p">Producto</label><input id="p" list="dlp" placeholder="Escribe para buscar" autocomplete="off" enterkeyhint="next">
-  <label for="q" id="ql">Cantidad</label>
-  <div class="cant"><button type="button" class="ico" id="qm" aria-label="Restar">${ICO.menos}</button><input id="q" type="number" inputmode="numeric" min="0" step="1" placeholder="0" enterkeyhint="done"><button type="button" class="ico" id="qp" aria-label="Sumar">${ICO.mas}</button></div>
+  $("#main").innerHTML = `<form class="card" id="fme" novalidate><h2>Merma</h2><p class="sub">Lo que no se pudo vender.</p>
+  <label for="p">Producto</label><input id="p" type="search" placeholder="Escribe parte del nombre" autocomplete="off" enterkeyhint="search" aria-controls="pl">
+  <div class="plista" id="pl" role="group" aria-label="Todos los productos"></div>
+  <label for="q" id="ql">Cantidad (unidades)</label>
+  <div class="cant"><button type="button" class="ico" id="qm" aria-label="Restar">${ICO.menos}</button><div class="num"><input id="q" type="number" inputmode="numeric" min="0" step="1" placeholder="0" enterkeyhint="done"><span id="qu" aria-hidden="true" hidden>g</span></div><button type="button" class="ico" id="qp" aria-label="Sumar">${ICO.mas}</button></div>
   <div class="rapidas" id="qr"></div>
+  <p class="sub" id="qk" aria-live="polite" hidden></p>
   <fieldset class="pagos" id="mo" aria-describedby="moa"><legend>Motivo</legend>${MOTIVOS_MERMA.map(m=>`<label><input type="radio" name="motivo" value="${m}"><span>${m}</span></label>`).join("")}</fieldset>
   <p class="sub ayuda" id="moa">Añejo: pan viejo · Vencido: quesos con hongos o que expiraron</p>
   <details class="opc"><summary><span>Más opciones<small>Cambiar la fecha</small></span>${ICO.abajo}</summary>
   <label for="d">Fecha</label><input id="d" type="date" value="${hoy()}"></details>
   <div class="fijo"><p class="total" id="aviso" aria-live="polite"></p><button class="btn" id="go" type="submit">Guardar merma</button></div></form>${lista("L","Mermas de hoy")}`;
-  const prod=()=>findProd($("#p").value), peso=()=>prod()?.unidad_venta==="g";
+  // El buscador solo filtra la lista; el producto elegido queda en `sel` (tocando la lista o escribiendo el nombre exacto).
+  const todos=S.productos;
+  let sel=null;
+  const prod=()=>sel, peso=()=>sel?.unidad_venta==="g";
   const motivo=()=>document.querySelector("input[name=motivo]:checked")?.value||"";
-  const aviso=()=>{ const p=prod(), q=parseFloat($("#q").value)||0, m=motivo();
+  const aviso=()=>{ const p=prod(), q=parseFloat($("#q").value)||0, m=motivo(), g=peso();
+    $("#qk").textContent = g && q>0 ? kgEquiv(q) : ""; $("#qk").hidden = !$("#qk").textContent;
+    if(!(q>0)){ $("#aviso").innerHTML=""; return; }
+    if(!p){ $("#aviso").innerHTML="<small>Falta elegir el producto: tócalo en la lista.</small>"; return; }
     const pe=perdidaMerma(p,q);
-    $("#aviso").innerHTML = p && q>0 ? `<b>${esc(cantTxt(q,p.unidad_venta))} de ${esc(p.nombre)}</b>${m?" · "+esc(m.toLowerCase()):""}${pe!==null?` · pérdida aprox. <b>${clp(pe)}</b><small>A costo: lo que costó hacerlo o comprarlo.</small>`:"<small>Sin costo guardado para este producto: se registra sin monto.</small>"}` : ""; };
-  const rapidas=()=>{ const g=peso(), op=(g?RAPIDAS_MERMA_PESO:RAPIDAS_MERMA).map(o=>typeof o==="number"?{q:o}:o);
+    $("#aviso").innerHTML = `<b>${esc(cantTxt(q,p.unidad_venta))} de ${esc(p.nombre)}</b>${m?" · "+esc(m.toLowerCase()):""}${pe!==null?` · pérdida aprox. <b>${clp(pe)}</b><small>A costo: lo que costó hacerlo o comprarlo.</small>`:`<small>${sinCostoMotivo(p)}</small>`}`; };
+  // Modo gramos o unidades: etiqueta, "g" junto al número, botones rápidos y paso del −/+.
+  const modo=()=>{ const g=peso(), op=(g?RAPIDAS_MERMA_PESO:RAPIDAS_MERMA).map(o=>typeof o==="number"?{q:o}:o);
     $("#ql").textContent = g ? "Cantidad (gramos)" : "Cantidad (unidades)";
+    $("#qu").hidden = !g; $("#q").step = g ? "50" : "1";
     $("#qr").innerHTML=op.map((o,i)=>`<button type="button" data-i="${i}">${o.txt||o.q}</button>`).join("");
     $("#qr").querySelectorAll("button").forEach(b=>b.onclick=()=>{ $("#q").value=op[b.dataset.i].q; aviso(); }); };
-  let antes=null;
-  $("#p").oninput=()=>{ const p=prod(), g=peso();
-    if(p && antes!==null && antes!==g) $("#q").value="";      // de unidades a gramos (o al revés): no arrastrar el número
-    if(p) antes=g; rapidas(); aviso(); };
-  $("#p").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); $("#q").focus(); } };
+  const marcar=()=>document.querySelectorAll("#pl button").forEach(b=>b.setAttribute("aria-pressed", String(!!sel && b.dataset.id===sel.id)));
+  const filtrar=()=>{ const t=norm($("#p").value), fs=todos.filter(p=>!t || norm(p.nombre).includes(t));
+    $("#pl").innerHTML = fs.length ? fs.map(p=>`<button type="button" data-id="${p.id}" aria-pressed="${String(sel?.id===p.id)}">${esc(p.nombre)}</button>`).join("")
+      : `<p class="sub">No hay ningún producto con «${esc($("#p").value.trim())}». Prueba con otra parte del nombre.</p>`;
+    $("#pl").querySelectorAll("button").forEach(b=>b.onclick=()=>elegir(todos.find(p=>p.id===b.dataset.id))); };
+  // De unidades a gramos (o al revés) se limpia la cantidad: no arrastrar el número.
+  const elegir=p=>{ const antes=sel ? peso() : null; sel=p||null;
+    if(sel && antes!==null && antes!==peso()) $("#q").value="";
+    marcar(); modo(); aviso(); };
+  $("#p").oninput=()=>{ filtrar(); const p=findProd($("#p").value); if(p) elegir(p); };
+  $("#p").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); const b=$("#pl button"); if(b && $("#pl").querySelectorAll("button").length===1) b.click(); $("#q").focus(); } };
+  filtrar();
   $("#q").oninput=aviso; $("#q").onfocus=e=>e.target.select();
   $("#mo").onchange=aviso;
   const mover=d=>{ const q=parseFloat($("#q").value)||0, paso=peso()?50:1; $("#q").value=Math.max(paso,q+d*paso); aviso(); };
   $("#qm").onclick=()=>mover(-1); $("#qp").onclick=()=>mover(1);
-  rapidas();
+  modo();
   $("#fme").onsubmit=e=>{
     e.preventDefault();
     const p=prod(), q=parseFloat($("#q").value), m=motivo();
-    if(!p) return toast("Falta el producto: escribe su nombre y elígelo de la lista.");
+    if(!p) return toast("Falta el producto: búscalo y tócalo en la lista.");
     if(!(q>0)) return toast(peso() ? "Falta la cantidad en gramos: usa + o los botones de abajo." : "Falta la cantidad: usa + o los botones de abajo.");
     if(!m) return toast("Falta el motivo: toca uno de los botones, por ejemplo «Quemado» u «Otro».");
     guardar($("#go"),"mermas",{ fecha:$("#d").value, producto_id:p.id, producto_texto:p.nombre, cantidad:q, motivo:m, costo_total:(pe=>pe===null?null:Math.round(pe*100)/100)(perdidaMerma(p,q)), origen:"app" },`Merma guardada: ${cantTxt(q,p.unidad_venta)} de ${p.nombre}`);
