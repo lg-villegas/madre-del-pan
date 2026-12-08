@@ -253,6 +253,14 @@ For products asked for by the unit but charged by what the scale shows (Marraque
 - **Bottom total line:** "Total: **$780** · 3 unidades, estimado" or "…, según balanza".
 - For these products the "Total cobrado" field in "Más opciones" is hidden, so there is only one total. The price per kilo is a temporary constant in code (`PRECIO_KILO_PESAJE`) until the prices in Supabase are adjusted.
 
+### Weight or Amount Selector ("Por peso | Por monto")
+For every product sold by weight except Natilla (cheeses, ham, bacon, and any future weight product). It sits above the quantity, titled "Cómo lo pide el cliente", and uses the Choice Buttons style: two 56px buttons side by side.
+- **Por peso** (default): the usual grams stepper and quick amounts.
+- **Por monto:** the stepper is replaced by "Monto que pagó", a 56px field with a "$" prefix in 20px bold. Below it, the grams are shown as **≈ 312 g** in 24px bold brown-black, followed by "a $8.500 el kilo" in 16px ash. Grams are the amount ÷ the saved price per gram, rounded to the gram. The exact amount typed is saved as the total, and the rounded grams as the quantity.
+- If the product has no saved price, the line below the field turns into an error box (red on pale red): "Este producto no tiene precio por kilo guardado…". Saving is blocked. Saving is also blocked with no amount, or with an amount too small for 1 g.
+- Changing the product always returns to "Por peso" and clears the amount. In "Por monto", the "Total cobrado" field in "Más opciones" is hidden, so there is only one total.
+- Bottom total line: "Total: **$2.650** · ≈ 312 g a $8.500 el kilo".
+
 ### Choice Buttons
 Used for payment method instead of a dropdown: a 2×2 grid of 56px buttons, which are radio inputs underneath. Unselected buttons are white with a beige border and semibold text. The selected one has a 2px crust-brown border, a cream fill, and bold crust-brown text. It is never solid brown, which stays reserved for the save button.
 

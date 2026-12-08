@@ -67,6 +67,10 @@ details.opc summary small{display:block;font-size:16px;font-weight:400;color:var
 .pesa{position:relative}.pesa span{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-size:20px;font-weight:700;color:var(--tx)}
 .pesa input{min-height:56px;padding-left:32px;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
 .ayuda{margin:6px 0 0;font-size:16px;color:var(--g);text-wrap:pretty}
+.pagos.modo{margin:16px 0 0}
+.gramos{margin:8px 0 0;font-size:16px;color:var(--g);font-variant-numeric:tabular-nums;text-wrap:pretty}
+.gramos b{font-size:24px;color:var(--tx);margin-right:6px}
+.gramos.err{padding:12px 14px;border-radius:10px;background:#fbe9e7;color:var(--mal)}
 .resumen{margin:0 0 4px;padding:10px 12px;border-radius:10px;background:var(--c2);font-variant-numeric:tabular-nums}
 body.escribiendo .fijo{bottom:0}
 @media (prefers-reduced-motion:reduce){details.opc summary svg{transition:none}}
@@ -154,6 +158,13 @@ const PESAJE = {
   "bb87c085-bb50-4508-a634-2ccd07537d4b": { gramos:74 },    // Hallullas
 };
 const estimadoPesaje = (p,q) => Math.round(q * PESAJE[p.id].gramos / 1000 * PRECIO_KILO_PESAJE);
+// "Por monto": en los productos por peso (quesos, jamón, tocineta) Olga puede escribir los pesos que
+// pagó el cliente; los gramos se calculan con el precio por kilo guardado. La Natilla no lo lleva
+// porque se vende en potes estándar.
+const NATILLA_ID = "1a03e88a-d3d5-4376-8a99-d44abba2e157";
+const conMonto = p => !!p && p.unidad_venta==="g" && p.id!==NATILLA_ID;
+const gramosPorMonto = (p,m) => Math.round(m / Number(p.precio_venta));
+const SIN_PRECIO = "Este producto no tiene precio por kilo guardado, así que no se pueden calcular los gramos. Usa «Por peso».";
 const RAPIDAS_PESO = [{ q:250, txt:"¼ kg" }, { q:500, txt:"½ kg" }, { q:1000, txt:"1 kg" }, { q:2000, txt:"2 kg" }];
 const rapidasDe = p => (p && RAPIDAS_PRODUCTO[p.id] || (p?.unidad_venta==="g" ? RAPIDAS_PESO : RAPIDAS_UNIDAD))
   .map(o => typeof o==="number" ? { q:o } : o);
@@ -452,9 +463,13 @@ function ventas(){
   const pago=(v,t,on)=>`<label><input type="radio" name="f" value="${v}"${on?" checked":""}><span>${t}</span></label>`;
   $("#main").innerHTML = `<form class="card" id="fv" novalidate><h2>Nueva venta</h2>${prodOpts()}
   <label for="p">Producto</label><input id="p" list="dlp" placeholder="Escribe para buscar" autocomplete="off" enterkeyhint="next">
-  <label for="q" id="ql">Cantidad (unidades)</label>
+  <fieldset class="pagos modo hide" id="modo"><legend>Cómo lo pide el cliente</legend><label><input type="radio" name="modo" value="peso" checked><span>Por peso</span></label><label><input type="radio" name="modo" value="monto"><span>Por monto</span></label></fieldset>
+  <div id="pormonto" class="hide"><label for="mo">Monto que pagó</label>
+  <div class="pesa"><span aria-hidden="true">$</span><input id="mo" type="number" inputmode="numeric" min="0" step="1" enterkeyhint="done" aria-describedby="mog"></div>
+  <p class="gramos" id="mog" aria-live="polite"></p></div>
+  <div id="porpeso"><label for="q" id="ql">Cantidad (unidades)</label>
   <div class="cant"><button type="button" class="ico" id="qm" aria-label="Restar">${ICO.menos}</button><input id="q" type="number" inputmode="decimal" min="0" step="any" value="1" enterkeyhint="done"><button type="button" class="ico" id="qp" aria-label="Sumar">${ICO.mas}</button></div>
-  <div class="rapidas" id="qr"></div>
+  <div class="rapidas" id="qr"></div></div>
   <div id="pesaje" class="hide"><label for="pz">Total del pesaje <span class="etiqueta" id="pze">Estimado</span></label>
   <div class="pesa"><span aria-hidden="true">$</span><input id="pz" type="number" inputmode="numeric" min="0" step="1" enterkeyhint="done" aria-describedby="pzh"></div>
   <p class="ayuda" id="pzh"></p></div>
@@ -468,7 +483,7 @@ function ventas(){
   const paso=()=>unidad()==="g"?100:1;
   // Paquete elegido con un botón (cantidad y total exacto). Se suelta si cambia la cantidad, el
   // producto o si se escribe otro total, para que nunca quede un total que no corresponde.
-  let paquete=null;
+  let paquete=null, modo="peso";   // modo: "peso" o "monto" (selector de productos por peso)
   const soltarPaquete=()=>{ if(paquete && $("#t").value===String(paquete.total)) $("#t").value=""; paquete=null; };
   const rapidas=()=>{ const op=rapidasDe(findProd($("#p").value));
     $("#qr").innerHTML=op.map((o,i)=>`<button type="button" data-i="${i}">${esc(o.txt||String(o.q))}</button>`).join("");
@@ -479,8 +494,8 @@ function ventas(){
   // Total estimado con el precio de lista, en una frase: "Total: $7.500 · 3 unidades a $2.500".
   const aviso=()=>{ const p=findProd($("#p").value), q=parseFloat($("#q").value)||0, t=$("#t").value;
     const pu=p&&p.precio_venta? (p.unidad_venta==="g"? `${clp(p.precio_venta*1000)} el kilo` : `${clp(p.precio_venta)}`) : "";
-    const pz=$("#pz").value;
-    $("#aviso").innerHTML = !p ? "" : PESAJE[p.id] ? (pz!=="" ? `Total: <b>${clp(pz)}</b> · ${cantTxt(q,"u")}, ${pesoManual?"según balanza":"estimado"}` : "") : paquete && t===String(paquete.total) ? `Total: <b>${clp(t)}</b> · ${esc(paquete.txt)}, ${cantTxt(paquete.q,p.unidad_venta)}` : t!=="" ? `Total: <b>${clp(t)}</b> · precio cambiado` : p.precio_venta&&q>0 ? `Total: <b>${clp(p.precio_venta*q)}</b> · ${cantTxt(q,p.unidad_venta)} a ${pu}` : "";
+    const pz=$("#pz").value, m=Number($("#mo").value)||0;
+    $("#aviso").innerHTML = !p ? "" : modo==="monto" ? (m>0 && Number(p.precio_venta)>0 ? `Total: <b>${clp(m)}</b> · ≈ ${cantTxt(gramosPorMonto(p,m),"g")} a ${pu}` : "") : PESAJE[p.id] ? (pz!=="" ? `Total: <b>${clp(pz)}</b> · ${cantTxt(q,"u")}, ${pesoManual?"según balanza":"estimado"}` : "") : paquete && t===String(paquete.total) ? `Total: <b>${clp(t)}</b> · ${esc(paquete.txt)}, ${cantTxt(paquete.q,p.unidad_venta)}` : t!=="" ? `Total: <b>${clp(t)}</b> · precio cambiado` : p.precio_venta&&q>0 ? `Total: <b>${clp(p.precio_venta*q)}</b> · ${cantTxt(q,p.unidad_venta)} a ${pu}` : "";
     $("#ql").textContent = unidad()==="g" ? "Cantidad (gramos)" : "Cantidad (unidades)";
     $("#t").placeholder = p&&p.precio_venta&&q>0 ? `Se calcula solo: ${clp(p.precio_venta*q)}` : "Se calcula solo"; };
   // Pesaje (Marraquetas, Hallullas): el total viene escrito con un estimado y Olga lo cambia por lo
@@ -500,7 +515,20 @@ function ventas(){
   $("#pz").onfocus=e=>e.target.select();
   rapidas();
   const fueraDePaquete=()=>{ if(paquete && parseFloat($("#q").value)!==paquete.q) soltarPaquete(); };
-  $("#p").oninput=()=>{ soltarPaquete(); volverAlEstimado(); aviso(); rapidas(); };
+  // Selector "Por peso | Por monto". Al cambiar de producto vuelve a "Por peso".
+  const modoUI=()=>{ const p=findProd($("#p").value), puede=conMonto(p);
+    if(!puede) modo="peso";
+    $("#modo").classList.toggle("hide",!puede);
+    $("#fv").querySelector(`input[name=modo][value=${modo}]`).checked=true;
+    $("#porpeso").classList.toggle("hide",modo==="monto"); $("#pormonto").classList.toggle("hide",modo!=="monto");
+    if(modo==="monto") $("#tw").classList.add("hide"); else if(!(p&&PESAJE[p.id])) $("#tw").classList.remove("hide");
+    const m=Number($("#mo").value)||0, mog=$("#mog");
+    mog.classList.toggle("err", modo==="monto" && !!p && !(Number(p.precio_venta)>0));
+    mog.innerHTML = modo!=="monto"||!p ? "" : !(Number(p.precio_venta)>0) ? SIN_PRECIO
+      : m>0 ? `<b>≈ ${cantTxt(gramosPorMonto(p,m),"g")}</b> a ${clp(p.precio_venta*1000)} el kilo` : `Escribe los pesos que pagó; los gramos se calculan a ${clp(p.precio_venta*1000)} el kilo.`; };
+  $("#fv").querySelectorAll("input[name=modo]").forEach(r=>r.onchange=()=>{ modo=r.value; if(modo==="peso") $("#mo").value=""; modoUI(); aviso(); });
+  $("#mo").oninput=()=>{ modoUI(); aviso(); };
+  $("#p").oninput=()=>{ soltarPaquete(); volverAlEstimado(); modo="peso"; $("#mo").value=""; modoUI(); aviso(); rapidas(); };
   $("#q").oninput=()=>{ fueraDePaquete(); volverAlEstimado(); aviso(); }; $("#t").oninput=()=>{ paquete=null; aviso(); };
   $("#p").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); $("#q").focus(); } };
   $("#q").onfocus=e=>e.target.select();
@@ -514,11 +542,17 @@ function ventas(){
     $("#cl").innerHTML = f ? 'Nombre de quien debe <span class="opcional">(obligatorio)</span>' : 'Cliente <span class="opcional">(opcional)</span>'; });
   $("#fv").onsubmit=e=>{
     e.preventDefault();
-    const p=findProd($("#p").value); const q=parseFloat($("#q").value);
-    if(!p) return toast("Falta el producto: escribe su nombre y tócalo en la lista."); if(!(q>0)) return toast("Falta la cantidad: usa + o escribe cuántas vendiste.");
+    const p=findProd($("#p").value); let q=parseFloat($("#q").value), tMonto=null;
+    if(!p) return toast("Falta el producto: escribe su nombre y tócalo en la lista.");
+    if(modo==="monto"){ const m=Number($("#mo").value);
+      if(!(Number(p.precio_venta)>0)) return toast(SIN_PRECIO);
+      if(!(m>0)){ $("#mo").focus(); return toast("Falta el monto: escribe cuántos pesos pagó el cliente."); }
+      q=gramosPorMonto(p,m); if(!(q>=1)) return toast("Ese monto no alcanza ni para 1 g. Revisa el número.");
+      tMonto=$("#mo").value; }
+    if(!(q>0)) return toast("Falta la cantidad: usa + o escribe cuántas vendiste.");
     const pz=PESAJE[p.id]?$("#pz").value:null;
     if(pz!==null && !(Number(pz)>0)){ $("#pz").focus(); return toast("Falta el total del pesaje: escribe lo que marca la balanza."); }
-    const t=pz!==null?pz:$("#t").value, f=$("#fv").querySelector("input[name=f]:checked").value, c=$("#c").value.trim();
+    const t=tMonto!==null?tMonto:pz!==null?pz:$("#t").value, f=$("#fv").querySelector("input[name=f]:checked").value, c=$("#c").value.trim();
     if(f==="debe" && !c){ $("#opc").open=true; errCliente("Falta el nombre de quien debe. Escríbelo para saber a quién cobrarle."); $("#c").focus(); return; }
     guardar($("#go"),"ventas",{ fecha:$("#d").value, producto_id:p.id, cantidad:q, total:t===""?null:Number(t), forma_pago:f, cliente:c||null, origen:"app" },`Venta guardada: ${p.nombre}, ${cantTxt(q,p.unidad_venta)}`);
   };
