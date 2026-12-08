@@ -262,7 +262,9 @@ At the top of a day's list, one plain sentence in a cream box with 10px corners:
 
 ### Messages and Toast
 - **Inline messages:** a tinted box with 10px corners and 16px text. Errors are red on pale red; successes are green on pale green.
-- **Toast:** a brown-black pill fixed near the bottom, above the safe area, with white text. It fades in and out over 0.25s and disappears after about 2 seconds. It confirms actions such as "Registro anulado".
+- **Toast:** a brown-black pill fixed near the bottom, above the safe area, with white text. It fades in and out over 0.25s and disappears after about 2.5 seconds. When the save bar is on screen, it sits just above it so it never covers "Guardar". It confirms actions such as "Venta guardada".
+- **Toast with undo:** after "Anular", the toast carries a white, bold, underlined **Deshacer** button (52px tall) and stays for 8 seconds. The record leaves the list at once; the real deletion waits for those 8 seconds. There is no confirmation dialog.
+- **Pending-send notice:** when records are saved on the phone but not yet sent, a white box with a beige border sits above the screen's content: "1 venta por enviar…", with an "Enviar ahora" button (48px, white, crust-brown text). If sending fails for a reason other than signal, or the session expired, the box turns to the error colors and its button changes to "Intentar de nuevo" or "Entrar de nuevo". Queued rows in the day's list carry a "Por enviar" line in crust brown, semibold.
 
 ## Do's and Don'ts
 

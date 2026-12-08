@@ -69,22 +69,35 @@ body.escribiendo .fijo{bottom:0}
 @media (hover:hover){nav.tabs button:hover,.hoja button:hover{color:var(--c)}.ico:hover,.rapidas button:hover{border-color:var(--c)}}
 .link{background:none;border:0;color:var(--c);text-decoration:underline;text-underline-offset:3px;padding:10px 8px}
 .item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--b);font-variant-numeric:tabular-nums}
-.item:first-child{border-top:0}.item small{color:var(--g);display:block;font-size:16px}
+.item>div{min-width:0;overflow-wrap:anywhere}
+.item:first-child{border-top:0}
+.item small.porenviar{color:var(--c);font-weight:600}
+#cola{max-width:640px;margin:0 auto;padding:14px 14px 0}#cola:empty{display:none}
+.aviso{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 14px;border:1px solid var(--b);border-radius:14px;background:#fff;font-size:16px}
+.aviso p{flex:1 1 200px;margin:0;text-wrap:pretty}
+.aviso.err{background:#fbe9e7;border-color:#fbe9e7;color:var(--mal)}
+.aviso button{flex:none;min-height:48px;padding:0 14px;border:1px solid var(--b);border-radius:10px;background:#fff;color:var(--c);font-size:16px;font-weight:600}.item small{color:var(--g);display:block;font-size:16px}
 .item button{flex:none;min-width:48px;min-height:48px;padding:0 4px 0 12px;border:0;background:none;color:var(--mal);font-size:16px;font-weight:600}
 .kpi{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .kpi div{background:var(--c2);border-radius:12px;padding:12px}
 .kpi b{display:block;font-size:24px;line-height:1.25;font-variant-numeric:tabular-nums}.kpi span{font-size:16px;color:var(--g)}
 .msg{padding:12px 14px;border-radius:10px;margin:12px 0;font-size:16px}
 .msg.err{background:#fbe9e7;color:var(--mal)}.msg.ok{background:#e6f4ea;color:var(--ok)}
-#toast{position:fixed;left:50%;bottom:calc(var(--nav) + 16px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:calc(100% - 32px);text-align:center;background:var(--tx);color:#fff;font-size:18px;padding:12px 20px;border-radius:999px;opacity:0;transition:.25s;pointer-events:none;z-index:9}
-#toast.on{opacity:1}
+#toast{position:fixed;left:50%;bottom:calc(var(--nav) + 16px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);text-align:center;background:var(--tx);color:#fff;font-size:18px;padding:12px 20px;border-radius:999px;opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s;pointer-events:none;z-index:9;text-wrap:pretty}
+#toast.on{opacity:1;visibility:visible}
+#toast.accion{display:flex;align-items:center;gap:4px;padding:4px 4px 4px 20px;border-radius:28px;text-align:left}
+#toast.accion.on{pointer-events:auto}
+#toast button{flex:none;min-height:52px;padding:0 16px;border:0;border-radius:24px;background:none;color:#fff;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+#toast button:focus-visible{outline-color:#fff;outline-offset:-4px}
+body.escribiendo #toast{bottom:calc(16px + env(safe-area-inset-bottom))}
+@media (prefers-reduced-motion:reduce){#toast{transition:none}}
 h2{font-size:20px;line-height:1.25;margin:0 0 6px;text-wrap:balance}.sub{color:var(--g);font-size:16px;margin:0 0 8px;text-wrap:pretty}
 .hide{display:none}
 </style>
 </head>
 <body>
 <div id="app"></div>
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 "use strict";
@@ -105,15 +118,41 @@ function cantTxt(q, unidad){
 }
 const PAGO = { efectivo:"Efectivo", transbank:"Transbank", transferencia:"Transferencia", debe:"Fiado" };
 const gestor = () => S.rol === "dueno" || S.rol === "encargado";
-function toast(m){ const t=$("#toast"); t.textContent=m; t.classList.add("on"); setTimeout(()=>t.classList.remove("on"),2200); }
+// Aviso abajo. Con `accion` ({txt, fn, ms}) lleva un botón, por ejemplo "Deshacer", y dura más.
+let toastT;
+function toast(m, accion){
+  const t=$("#toast"); clearTimeout(toastT); t.textContent="";
+  const s=document.createElement("span"); s.textContent=m; t.append(s);
+  if(accion?.txt){ const b=document.createElement("button"); b.type="button"; b.textContent=accion.txt; b.onclick=accion.fn; t.append(b); }
+  t.classList.toggle("accion",!!accion?.txt);
+  // Si la barra de guardar está a la vista, el aviso va encima de ella para no taparla.
+  const fijo=$(".fijo"), top=fijo?fijo.getBoundingClientRect().top:Infinity;
+  t.style.bottom = top<innerHeight ? `${innerHeight-top+12}px` : "";
+  t.classList.add("on");
+  toastT=setTimeout(()=>t.classList.remove("on"), accion?.ms||2600);
+}
 
 // ---------- sesión ----------
+// Sin señal, la app abre con la cuenta y las listas de productos guardadas la última vez que hubo
+// conexión (solo si esa cuenta sigue con la sesión abierta en este teléfono).
+function entrarSinSenal(c){
+  Object.assign(S, { user:{ id:c.id, email:c.email }, negocio:c.negocio, rol:c.rol, nombreNeg:c.nombreNeg, productos:c.productos||[], insumos:c.insumos||[], offline:true });
+  appView();
+}
 async function start(){
-  const { data:{ session } } = await sb.auth.getSession();
-  if(!session){ return loginView(); }
+  let session=null, gsErr=null;
+  try{ ({ data:{ session }, error:gsErr } = await sb.auth.getSession()); }catch(e){ gsErr=e; }
+  const cuenta=leerJSON(CUENTA_KEY);
+  if(!session){
+    if(cuenta && (!navigator.onLine || (gsErr && esRed(gsErr)))) return entrarSinSenal(cuenta);
+    return loginView();
+  }
   S.user = session.user;
-  let { data:m, error } = await sb.from("miembros").select("negocio_id,rol,negocios(nombre)").eq("user_id", S.user.id).limit(1);
-  if(error){ return fatal("No pude leer tu cuenta: "+error.message); }
+  let { data:m, error, status } = await sb.from("miembros").select("negocio_id,rol,negocios(nombre)").eq("user_id", S.user.id).limit(1);
+  if(error){
+    if(esRed(error,status)) return cuenta?.id===S.user.id ? entrarSinSenal(cuenta) : fatal("No hay señal y este teléfono todavía no tiene tu cuenta guardada. Conéctate una vez a internet; después podrás usar la app sin señal.");
+    return fatal("No pude leer tu cuenta: "+error.message);
+  }
   if(!m || !m.length){
     const r = await sb.rpc("reclamar_invitacion");
     if(r.data===true){ ({ data:m, error } = await sb.from("miembros").select("negocio_id,rol,negocios(nombre)").eq("user_id", S.user.id).limit(1)); }
@@ -124,18 +163,23 @@ async function start(){
     sb.from("productos").select("id,nombre,categoria,precio_venta,unidad_venta,tipo").eq("activo",true).order("nombre"),
     sb.from("insumos").select("id,nombre,unidad_base").eq("activo",true).order("nombre")
   ]);
-  S.productos = p.data||[]; S.insumos = i.data||[];
+  const mismo=cuenta?.id===S.user.id;
+  S.productos = p.data || (mismo?cuenta.productos:[]) || []; S.insumos = i.data || (mismo?cuenta.insumos:[]) || [];
+  S.offline = false;
+  try{ localStorage.setItem(CUENTA_KEY, JSON.stringify({ id:S.user.id, email:S.user.email, negocio:S.negocio, rol:S.rol, nombreNeg:S.nombreNeg, productos:S.productos, insumos:S.insumos })); }catch{}
   appView();
+  enviarCola();
 }
 function fatal(t){ $("#app").innerHTML = `<main><div class="card"><div class="msg err">${esc(t)}</div><button class="btn" onclick="salir()">Salir</button></div></main>`; }
 function sinNegocio(){ $("#app").innerHTML = `<main><div class="card"><h2>Cuenta creada</h2><p class="sub">Tu usuario (${esc(S.user.email)}) todavía no está asociado a la panadería. Pídele al dueño que te invite con este mismo correo y luego toca "Revisar de nuevo".</p><button class="btn" onclick="start()">Revisar de nuevo</button><button class="link" onclick="salir()">Salir</button></div></main>`; }
-async function salir(){ await sb.auth.signOut(); S.user=null; loginView(); }
+// Salir no borra la cola: lo que falta por enviar se envía cuando esa misma cuenta vuelva a entrar.
+async function salir(){ await confirmarAnulacion(); try{ await sb.auth.signOut(); }catch{} try{ localStorage.removeItem(CUENTA_KEY); }catch{} S.user=null; S.offline=false; loginView(); }
 
 function loginView(){
   $("#app").innerHTML = `<main><div class="card" style="margin-top:40px"><h2>Madre del Pan</h2><p class="sub">Ingresa con tu correo</p>
   <label>Correo</label><input id="em" type="email" autocomplete="username" inputmode="email">
   <label>Contraseña</label><input id="pw" type="password" autocomplete="current-password">
-  <div id="lm"></div>
+  <div id="lm"></div>${(c=>c.length?`<div class="msg ok">En este teléfono hay ${contar(c)} sin enviar de ${esc(c[0].email)}. Entra con esa cuenta y ${c.length===1?"se envía sola":"se envían solas"}.</div>`:"")(leerCola())}
   <button class="btn" id="bin">Entrar</button>
   <button class="link" id="bsu">Crear cuenta nueva</button></div></main>`;
   const msg = (t,c="err") => $("#lm").innerHTML = `<div class="msg ${c}">${esc(t)}</div>`;
@@ -188,7 +232,8 @@ const ICO = {
 };
 function appView(){
   $("#app").innerHTML = `<header><img class="logo" src="logo-192.png" alt="" width="56" height="56"><div class="who"><b>${esc(S.nombreNeg)}</b><small>${esc(S.user.email)} · ${esc(ROLES[S.rol]||S.rol)}</small></div><button onclick="salir()">Salir</button></header>
-  <main id="main"></main>${barra()}`;
+  <div id="cola"></div><main id="main"></main>${barra()}`;
+  pintarCola();
   document.querySelectorAll("nav.tabs button[data-t]").forEach(b=>b.onclick=()=>irA(b.dataset.t));
   const bm=$("#bmas"); if(bm) bm.onclick=abrirMas;
   ({ventas,produccion,mermas,compras,resumen,importar,equipo})[S.tab]();
@@ -199,24 +244,165 @@ function findProd(txt){ const n=norm(txt); return S.productos.find(p=>norm(p.nom
 function findIns(txt){ const n=norm(txt); return S.insumos.find(p=>norm(p.nombre)===n); }
 function lista(id, titulo="Registrado hoy"){ return `<div class="card"><h2>${titulo}</h2><div id="${id}"><p class="sub">Cargando…</p></div></div>`; }
 const NOMBRE_TABLA = { ventas:["la venta","Venta"], produccion:["la producción","Producción"], mermas:["la merma","Merma"], compras:["la compra","Compra"] };
-async function anular(tabla,id,que){
-  const [art,Nom]=NOMBRE_TABLA[tabla]||["este registro","Registro"];
-  if(!confirm(`¿Anular ${art}${que?" de "+que:""}? Se borra y no se puede recuperar.`)) return;
-  const { error } = await sb.from(tabla).delete().eq("id",id);
-  if(error) toast(`No se pudo anular ${art}. Revisa la conexión e inténtalo de nuevo.`); else { toast(`${Nom} anulada`); appView(); }
+// ---------- cola: guardar aunque no haya señal ----------
+// Todo registro se escribe primero en este teléfono y recién después se envía. Sale de la cola solo
+// cuando Supabase confirma que lo recibió. Cada registro lleva un identificador creado aquí al tocar
+// Guardar; si se reenvía algo que ya había llegado, la base lo rechaza por identificador duplicado
+// (restricción <tabla>_pkey) y eso, y solo eso, se toma como "ya guardado". Cualquier otro error deja
+// el registro en la cola y se avisa. Cada registro se envía solo con la cuenta de quien lo guardó.
+const COLA_KEY = "mdp-cola-v1", CUENTA_KEY = "mdp-cuenta-v1";
+const PALABRA = { ventas:["venta","ventas"], produccion:["producción","producciones"], mermas:["merma","mermas"], compras:["compra","compras"] };
+const leerJSON = k => { try{ return JSON.parse(localStorage.getItem(k)); }catch{ return null; } };
+const leerCola = () => { const c=leerJSON(COLA_KEY); return Array.isArray(c)?c:[]; };
+function escribirCola(c){ try{ localStorage.setItem(COLA_KEY, JSON.stringify(c)); return true; }catch{ return false; } }
+const miCola = () => S.user ? leerCola().filter(i=>i.user===S.user.id) : [];
+const enCola = id => leerCola().some(i=>i.id===id);
+function sacarDeCola(id){ const c=leerCola(), it=c.find(i=>i.id===id); if(it) escribirCola(c.filter(i=>i.id!==id)); return it||null; }
+function nuevoId(){
+  if(crypto.randomUUID) return crypto.randomUUID();
+  const b=crypto.getRandomValues(new Uint8Array(16)); b[6]=b[6]&15|64; b[8]=b[8]&63|128;
+  const h=[...b].map(x=>x.toString(16).padStart(2,"0")).join("");
+  return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;
 }
+const esDuplicado = (e,tabla) => e?.code==="23505" && String(e.message||"").includes(`"${tabla}_pkey"`);
+const esRed = (e,status) => !navigator.onLine || status===0 || /fetch|network|abort|timeout|load failed/i.test(String(e?.message||e||""));
+const esSesion = (e,status) => status===401 || e?.code==="PGRST301" || e?.code==="PGRST303" || /jwt/i.test(String(e?.message||""));
+function motivo(e){
+  if(e?.code==="23514") return "un dato no es válido (por ejemplo, una cantidad en cero)";
+  if(e?.code==="23503") return "el producto o insumo ya no está en la lista";
+  if(e?.code==="42501") return "tu cuenta no tiene permiso para guardarlo; pídele ayuda al dueño";
+  return `la base respondió con un error${e?.code?` (${e.code})`:""}`;
+}
+function contar(items){
+  const n={}; items.forEach(i=>n[i.tabla]=(n[i.tabla]||0)+1);
+  const partes=Object.entries(n).map(([t,k])=>`${k} ${(PALABRA[t]||["registro","registros"])[k===1?0:1]}`);
+  return partes.length>1 ? partes.slice(0,-1).join(", ")+" y "+partes.at(-1) : partes[0]||"";
+}
+const COLA = { estado:"", error:null, enviandoId:null, enviados:[] };   // enviados: llegaron en esta sesión
+let enviando=null;
+function enviarCola(){ if(!enviando) enviando=enviarTodo().finally(()=>{ enviando=null; pintarCola(); }); return enviando; }
+async function enviarTodo(){
+  if(!S.user || S.offline || !miCola().length){ COLA.estado=S.offline?"red":""; return; }
+  COLA.estado="enviando"; COLA.error=null; pintarCola();
+  let reintentoSesion=false;
+  for(const { id } of miCola()){
+    const it=leerCola().find(i=>i.id===id); if(!it) continue;     // se quitó mientras tanto
+    COLA.enviandoId=id;
+    const ctrl=new AbortController(), t=setTimeout(()=>ctrl.abort(),15000);
+    let error, status;
+    try{ ({ error, status } = await sb.from(it.tabla).insert(it.fila).abortSignal(ctrl.signal)); }
+    catch(e){ error={ message:String(e) }; status=0; }
+    clearTimeout(t); COLA.enviandoId=null;
+    if(!error || esDuplicado(error,it.tabla)){
+      sacarDeCola(id); COLA.enviados.push(it); repintar(); continue;
+    }
+    if(esSesion(error,status) && !reintentoSesion){
+      reintentoSesion=true;
+      const { error:er } = await sb.auth.refreshSession();
+      if(!er) return enviarTodo();
+      COLA.estado = esRed(er) ? "red" : "sesion"; return;
+    }
+    if(esRed(error,status)){ COLA.estado="red"; return; }
+    marcarError(id, error); COLA.estado="error"; COLA.error={ motivo:motivo(error), tabla:it.tabla };
+  }
+  if(COLA.estado==="enviando") COLA.estado="";
+}
+function marcarError(id, e){ const c=leerCola(), it=c.find(i=>i.id===id); if(it){ it.intentos=(it.intentos||0)+1; it.error={ code:e.code||"", message:String(e.message||"") }; escribirCola(c); } }
+// Aviso arriba con lo que falta por enviar.
+function pintarCola(){
+  const el=$("#cola"); if(!el) return;
+  const mios=miCola(), otros=leerCola().filter(i=>!S.user||i.user!==S.user.id);
+  const n=contar(mios), uno=mios.length===1;
+  const otra = otros.length ? ` Además hay ${contar(otros)} de otra cuenta (${esc(otros[0].email)}); se envían cuando esa persona entre.` : "";
+  let txt="", btn="", err=false;
+  if(COLA.estado==="sesion"){ err=true; txt=`Tu sesión venció. Entra de nuevo para enviar ${n}; ${uno?"sigue guardada":"siguen guardadas"} en este teléfono.`; btn=`<button onclick="entrarDeNuevo()">Entrar de nuevo</button>`; }
+  else if(COLA.estado==="error" && mios.length){ err=true; txt=`No se pudo enviar: ${esc(COLA.error?.motivo||"")}. ${uno?"Está guardada":"Están guardadas"} en este teléfono (${n}).`; btn=`<button onclick="enviarCola()">Intentar de nuevo</button>`; }
+  else if(COLA.estado==="enviando" && mios.length) txt=`Enviando ${n}…`;
+  else if(mios.length){ txt=`${n} por enviar. ${uno?"Está guardada en este teléfono y se envía sola":"Están guardadas en este teléfono y se envían solas"} cuando vuelva la señal.`; btn=`<button onclick="enviarCola()">Enviar ahora</button>`; }
+  else if(S.offline || !navigator.onLine) txt="Sin señal. Lo que guardes queda en este teléfono y se envía solo cuando vuelva la señal.";
+  if(!txt && !otra){ el.innerHTML=""; return; }
+  el.innerHTML=`<div class="aviso${err?" err":""}" role="status"><p>${txt}${otra}</p>${btn}</div>`;
+}
+async function entrarDeNuevo(){ try{ await sb.auth.signOut({ scope:"local" }); }catch{} S.user=null; COLA.estado=""; loginView(); }
+addEventListener("online", ()=>{ if(S.offline) start(); else enviarCola(); });
+addEventListener("offline", pintarCola);
+addEventListener("storage", e=>{ if(e.key===COLA_KEY){ pintarCola(); repintar(); } });
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") enviarCola(); });
+setInterval(()=>{ if(navigator.onLine && miCola().length) enviarCola(); }, 30000);
+
+// ---------- anular y deshacer ----------
+// Anular sin miedo: la fila desaparece al tiro y se ofrece "Deshacer". El borrado real en la base
+// espera a que pase ese plazo, así que deshacer no toca la base. Si se anula otra cosa, se sale de
+// la app o se cambia de aplicación, lo pendiente se borra en ese momento. Si el teléfono corta la
+// app antes de borrar, el registro sigue guardado (nunca se pierde algo que no se quiso anular).
+// Un registro que todavía está en la cola nunca llegó a la base: anularlo solo lo saca de la cola.
+const PLAZO_DESHACER = 8000;
+let pend = null;          // { tabla, id, art, item, timer }
+const LISTAS = {};        // última lista pintada por contenedor, para repintar sin recargar
+const esPend = (tabla,f) => pend && pend.tabla===tabla && String(pend.id)===String(f.id);
+function repintar(){ Object.values(LISTAS).forEach(a=>{ if(a[1]===S.tab) pintar(...a); }); }
+async function anular(tabla,id,que){
+  const [art,Nom]=NOMBRE_TABLA[tabla]||["el registro","Registro"];
+  if(COLA.enviandoId===id) return toast(`${Nom} se está enviando justo ahora. Inténtalo en unos segundos.`);
+  await confirmarAnulacion();
+  const item=sacarDeCola(id);
+  pend={ tabla, id, art, item, timer:setTimeout(confirmarAnulacion,PLAZO_DESHACER) };
+  repintar(); pintarCola();
+  toast(`${Nom} anulada${que?": "+que:""}`, { txt:"Deshacer", ms:PLAZO_DESHACER, fn:deshacer });
+}
+function deshacer(){
+  if(!pend) return;
+  clearTimeout(pend.timer); const { art, item }=pend; pend=null;
+  if(item){ escribirCola(leerCola().concat(item)); enviarCola(); }
+  repintar(); pintarCola(); toast(`Listo: ${art} sigue registrada.`);
+}
+async function confirmarAnulacion(){
+  const p=pend; if(!p) return;
+  pend=null; clearTimeout(p.timer);
+  if(p.item) return;                       // estaba en la cola: ya salió, no hay nada que borrar en la base
+  const { error } = await sb.from(p.tabla).delete().eq("id",p.id);
+  if(error) toast(`No se pudo anular ${p.art}: sigue registrada. Revisa la conexión e inténtalo de nuevo.`);
+  else {
+    Object.values(LISTAS).forEach(a=>{ if(a[1]===p.tabla) a[2]=a[2].filter(f=>String(f.id)!==String(p.id)); });
+    COLA.enviados=COLA.enviados.filter(i=>i.id!==p.id);
+  }
+  repintar();
+}
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden") confirmarAnulacion(); });
+// Lista del día: lo que trae la base, más lo de este teléfono que está por enviar o que llegó recién.
 function pintar(id, tabla, filas, linea, o={}){
+  LISTAS[id]=[id,tabla,filas,linea,o];
   const el=$("#"+id); if(!el) return;
-  if(o.error){ el.innerHTML=`<p class="sub">No se pudo cargar lo de hoy. Revisa la conexión y vuelve a abrir esta pestaña.</p>`; return; }
+  const local=(it,cola)=>({ ...(o.cola?o.cola(it.fila):it.fila), id:it.id, _cola:cola });
+  const deAqui=it=>it.tabla===tabla && it.user===S.user?.id;
+  const ids=new Set(filas.map(f=>String(f.id)));
+  const extra=[...miCola().filter(deAqui).map(it=>local(it,true)), ...COLA.enviados.filter(deAqui).map(it=>local(it,false))]
+    .filter(f=>f.fecha===hoy() && !ids.has(String(f.id)) && (ids.add(String(f.id)),true));
+  filas=[...extra, ...filas].filter(f=>!esPend(tabla,f));
   const que=f=>o.que?esc(o.que(f)):"";
-  el.innerHTML = filas.length ? (o.resumen?o.resumen(filas):"")+filas.map(f=>`<div class="item"><div>${linea(f)}</div>${gestor()?`<button onclick="anular('${tabla}','${f.id}',this.dataset.que)" data-que="${que(f)}">Anular</button>`:""}</div>`).join("") : `<p class="sub">${o.vacio||"Todavía no hay registros hoy."}</p>`;
+  const nota = o.error ? `<p class="sub">No se pudo cargar lo guardado antes${extra.length?"; abajo está lo de este teléfono":""}. Revisa la conexión y vuelve a abrir esta pestaña.</p>` : "";
+  const fila=f=>`<div class="item"><div>${linea(f)}${f._cola?`<small class="porenviar">Por enviar</small>`:""}</div>${gestor()||f._cola?`<button onclick="anular('${tabla}','${f.id}',this.dataset.que)" data-que="${que(f)}">Anular</button>`:""}</div>`;
+  el.innerHTML = nota + (filas.length ? (o.resumen?o.resumen(filas):"")+filas.map(fila).join("") : o.error ? "" : `<p class="sub">${o.vacio||"Todavía no hay registros hoy."}</p>`);
 }
 async function guardar(btn, tabla, fila, ok){
+  if(btn.disabled) return false;
   btn.disabled=true;
-  const { error } = await sb.from(tabla).insert({ negocio_id:S.negocio, ...fila });
-  btn.disabled=false;
-  if(error){ toast("No se pudo guardar. Revisa la conexión e inténtalo de nuevo; lo que escribiste sigue ahí."); return false; }
-  toast(ok); appView(); return true;
+  const id=nuevoId();
+  const it={ id, tabla, fila:{ ...fila, id, negocio_id:S.negocio }, user:S.user.id, email:S.user.email, creado:Date.now() };
+  if(!escribirCola(leerCola().concat(it))){
+    // El teléfono no deja guardar en su memoria: se envía directo, como antes.
+    const { error } = await sb.from(tabla).insert(it.fila);
+    btn.disabled=false;
+    if(error && !esDuplicado(error,tabla)){ toast("No se pudo guardar. Revisa la conexión e inténtalo de nuevo; lo que escribiste sigue ahí."); return false; }
+    toast(ok); appView(); return true;
+  }
+  appView();                                         // limpia el formulario; el registro ya aparece en la lista
+  await Promise.race([enviarCola(), new Promise(r=>setTimeout(r,3000))]);
+  if(!enCola(id)) toast(ok);
+  else if(COLA.estado==="error") toast("Se guardó en este teléfono, pero no se pudo enviar. Mira el aviso de arriba.", { ms:5000 });
+  else if(COLA.estado==="sesion") toast("Se guardó en este teléfono. Entra de nuevo para enviarlo.", { ms:5000 });
+  else toast(`${ok}. Quedó en este teléfono y se enviará apenas haya señal.`, { ms:5000 });
+  return true;
 }
 
 // ---------- ventas ----------
@@ -231,7 +417,7 @@ function ventas(){
   <details class="opc" id="opc"><summary><span>Más opciones<small>Cambiar fecha, total o cliente</small></span>${ICO.abajo}</summary>
   <label for="d">Fecha</label><input id="d" type="date" value="${hoy()}">
   <label for="t">Total cobrado <span class="opcional">(solo si fue otro precio)</span></label><input id="t" type="number" inputmode="numeric" min="0" placeholder="Se calcula solo" enterkeyhint="done">
-  <label for="c" id="cl">Cliente <span class="opcional">(opcional)</span></label><input id="c" autocomplete="off" enterkeyhint="done"></details>
+  <label for="c" id="cl">Cliente <span class="opcional">(opcional)</span></label><input id="c" autocomplete="off" maxlength="60" enterkeyhint="done" aria-describedby="ce"><p class="msg err hide" id="ce"></p></details>
   <div class="fijo"><p class="total" id="aviso" aria-live="polite"></p><button class="btn" id="go" type="submit">Guardar venta</button></div></form>${lista("L","Ventas de hoy")}`;
   const unidad=()=>findProd($("#p").value)?.unidad_venta==="g"?"g":"u";
   const paso=()=>unidad()==="g"?100:1;
@@ -252,14 +438,19 @@ function ventas(){
   $("#q").onfocus=e=>e.target.select();
   const mover=d=>{ const q=parseFloat($("#q").value)||0, n=Math.max(paso(), q+d*paso()); $("#q").value=n; aviso(); };
   $("#qm").onclick=()=>mover(-1); $("#qp").onclick=()=>mover(1);
+  // Fiado sin nombre no sirve: no se sabría a quién cobrarle. Por eso el nombre es obligatorio.
+  const errCliente=m=>{ $("#ce").textContent=m||""; $("#ce").classList.toggle("hide",!m); $("#c").setAttribute("aria-invalid",m?"true":"false"); };
+  $("#c").oninput=()=>{ if($("#c").value.trim()) errCliente(""); };
   $("#fv").querySelectorAll('input[name=f]').forEach(r=>r.onchange=()=>{ const f=r.value==="debe"; if(f) $("#opc").open=true;
-    $("#cl").innerHTML = f ? 'Quién debe <span class="opcional">(nombre del cliente)</span>' : 'Cliente <span class="opcional">(opcional)</span>'; });
+    $("#c").required=f; errCliente("");
+    $("#cl").innerHTML = f ? 'Nombre de quien debe <span class="opcional">(obligatorio)</span>' : 'Cliente <span class="opcional">(opcional)</span>'; });
   $("#fv").onsubmit=e=>{
     e.preventDefault();
     const p=findProd($("#p").value); const q=parseFloat($("#q").value);
     if(!p) return toast("Falta el producto: escribe su nombre y tócalo en la lista."); if(!(q>0)) return toast("Falta la cantidad: usa + o escribe cuántas vendiste.");
-    const t=$("#t").value, f=$("#fv").querySelector("input[name=f]:checked").value;
-    guardar($("#go"),"ventas",{ fecha:$("#d").value, producto_id:p.id, cantidad:q, total:t===""?null:Number(t), forma_pago:f, cliente:$("#c").value||null, origen:"app" },`Venta guardada: ${p.nombre}, ${cantTxt(q,p.unidad_venta)}`);
+    const t=$("#t").value, f=$("#fv").querySelector("input[name=f]:checked").value, c=$("#c").value.trim();
+    if(f==="debe" && !c){ $("#opc").open=true; errCliente("Falta el nombre de quien debe. Escríbelo para saber a quién cobrarle."); $("#c").focus(); return; }
+    guardar($("#go"),"ventas",{ fecha:$("#d").value, producto_id:p.id, cantidad:q, total:t===""?null:Number(t), forma_pago:f, cliente:c||null, origen:"app" },`Venta guardada: ${p.nombre}, ${cantTxt(q,p.unidad_venta)}`);
   };
   sb.from("ventas").select("id,cantidad,total,forma_pago,cliente,productos(nombre,unidad_venta)").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100)
    .then(({data,error})=>{
@@ -267,6 +458,7 @@ function ventas(){
      const pago=f=>f.forma_pago==="debe" ? (f.cliente?`Fiado: ${esc(f.cliente)}`:"Fiado") : esc(PAGO[f.forma_pago]||f.forma_pago);
      pintar("L","ventas",data||[],f=>`${esc(f.productos?.nombre)} · ${cant(f)}<small>${f.total==null?"sin total":clp(f.total)} · ${pago(f)}</small>`,{
        error, que:f=>`${f.productos?.nombre||""}, ${cant(f)}`,
+       cola:fl=>{ const p=S.productos.find(x=>x.id===fl.producto_id)||{}; return { ...fl, total:fl.total ?? (p.precio_venta?p.precio_venta*fl.cantidad:null), productos:{ nombre:p.nombre, unidad_venta:p.unidad_venta } }; },
        vacio:"Todavía no hay ventas hoy. Cada venta que guardes aparece aquí.",
        resumen:fs=>{ const n=fs.length, tot=fs.reduce((a,f)=>a+(Number(f.total)||0),0), fi=fs.filter(f=>f.forma_pago==="debe").reduce((a,f)=>a+(Number(f.total)||0),0);
          return `<p class="resumen">Hoy van ${n} ${n===1?"venta":"ventas"} por ${clp(tot)}${fi?`, de eso ${clp(fi)} es fiado`:""}.</p>`; } });
@@ -283,7 +475,8 @@ function produccion(){
     if(!p) return toast("Elige un producto de la lista"); if(!(q>0)) return toast("Cantidad inválida");
     guardar($("#go"),"produccion",{ fecha:$("#d").value, producto_id:p.id, cantidad:q, origen:"app" },"Producción guardada"); };
   sb.from("produccion").select("id,cantidad,costo_total,productos(nombre)").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100)
-   .then(({data})=>pintar("L","produccion",data||[],f=>`${esc(f.productos?.nombre)} × ${f.cantidad}<small>costo ${clp(f.costo_total)}</small>`));
+   .then(({data,error})=>pintar("L","produccion",data||[],f=>`${esc(f.productos?.nombre)} × ${f.cantidad}${f.costo_total==null?"":`<small>costo ${clp(f.costo_total)}</small>`}`,
+     { error, cola:fl=>({ ...fl, costo_total:null, productos:{ nombre:S.productos.find(x=>x.id===fl.producto_id)?.nombre } }) }));
 }
 // ---------- mermas ----------
 function mermas(){
@@ -297,7 +490,7 @@ function mermas(){
     if(!p) return toast("Elige un producto de la lista"); if(!(q>0)) return toast("Cantidad inválida");
     guardar($("#go"),"mermas",{ fecha:$("#d").value, producto_id:p.id, producto_texto:p.nombre, cantidad:q, motivo:$("#m").value||null, origen:"app" },"Merma guardada"); };
   sb.from("mermas").select("id,cantidad,motivo,producto_texto").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100)
-   .then(({data})=>pintar("L","mermas",data||[],f=>`${esc(f.producto_texto)} × ${f.cantidad}<small>${esc(f.motivo||"")}</small>`));
+   .then(({data,error})=>pintar("L","mermas",data||[],f=>`${esc(f.producto_texto)} × ${f.cantidad}<small>${esc(f.motivo||"")}</small>`,{ error }));
 }
 // ---------- compras y gastos ----------
 function compras(){
@@ -314,7 +507,7 @@ function compras(){
     const ins=$("#tp").value==="materia_prima"?findIns(c):null;
     guardar($("#go"),"compras",{ fecha:$("#d").value, tipo:$("#tp").value, concepto:c, insumo_id:ins?.id||null, cantidad:q>0?q:null, total:t, subtotal:t, proveedor:$("#pv").value||null, medio_pago:$("#f").value, origen:"app" },"Guardado"); };
   sb.from("compras").select("id,concepto,total,tipo,cantidad").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100)
-   .then(({data})=>pintar("L","compras",data||[],f=>`${esc(f.concepto)}<small>${clp(f.total)} · ${f.tipo==="general"?"gasto general":"materia prima"}</small>`));
+   .then(({data,error})=>pintar("L","compras",data||[],f=>`${esc(f.concepto)}<small>${clp(f.total)} · ${f.tipo==="general"?"gasto general":"materia prima"}</small>`,{ error }));
 }
 // ---------- resumen ----------
 async function resumen(){
