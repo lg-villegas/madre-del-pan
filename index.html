@@ -63,6 +63,10 @@ details.opc summary small{display:block;font-size:16px;font-weight:400;color:var
 .fijo .btn{margin-top:0}
 .total{margin:0 0 10px;font-variant-numeric:tabular-nums;text-wrap:pretty}.total:empty{display:none}.total b{font-size:20px}
 .opcional{font-weight:400;color:var(--g)}
+.etiqueta{display:inline-block;margin-left:6px;padding:0 8px;border-radius:999px;background:var(--c2);color:var(--c);font-size:16px;font-weight:600}
+.pesa{position:relative}.pesa span{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-size:20px;font-weight:700;color:var(--tx)}
+.pesa input{min-height:56px;padding-left:32px;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.ayuda{margin:6px 0 0;font-size:16px;color:var(--g);text-wrap:pretty}
 .resumen{margin:0 0 4px;padding:10px 12px;border-radius:10px;background:var(--c2);font-variant-numeric:tabular-nums}
 body.escribiendo .fijo{bottom:0}
 @media (prefers-reduced-motion:reduce){details.opc summary svg{transition:none}}
@@ -140,6 +144,16 @@ const RAPIDAS_PRODUCTO = {
   "2a988a46-3784-4328-b750-202701e7d244": INTEGRAL,               // Pan de centeno
 };
 const RAPIDAS_UNIDAD = [1, 2, 3];
+// TEMPORAL: precio por kilo para Marraquetas y Hallullas, hasta ajustar los precios en Supabase
+// (allí siguen guardadas por unidad: $250 y $200). Cuando se ajusten, cambiar o quitar esto.
+const PRECIO_KILO_PESAJE = 2500;
+// Productos que se piden por unidad pero se cobran por lo que marca la balanza. Gramos: peso
+// promedio horneado de una unidad, solo para el estimado. Por id de Supabase.
+const PESAJE = {
+  "26516c1a-33b0-4aea-9bbb-7c76afc15390": { gramos:104 },   // Marraquetas
+  "bb87c085-bb50-4508-a634-2ccd07537d4b": { gramos:74 },    // Hallullas
+};
+const estimadoPesaje = (p,q) => Math.round(q * PESAJE[p.id].gramos / 1000 * PRECIO_KILO_PESAJE);
 const RAPIDAS_PESO = [{ q:250, txt:"¼ kg" }, { q:500, txt:"½ kg" }, { q:1000, txt:"1 kg" }, { q:2000, txt:"2 kg" }];
 const rapidasDe = p => (p && RAPIDAS_PRODUCTO[p.id] || (p?.unidad_venta==="g" ? RAPIDAS_PESO : RAPIDAS_UNIDAD))
   .map(o => typeof o==="number" ? { q:o } : o);
@@ -441,10 +455,13 @@ function ventas(){
   <label for="q" id="ql">Cantidad (unidades)</label>
   <div class="cant"><button type="button" class="ico" id="qm" aria-label="Restar">${ICO.menos}</button><input id="q" type="number" inputmode="decimal" min="0" step="any" value="1" enterkeyhint="done"><button type="button" class="ico" id="qp" aria-label="Sumar">${ICO.mas}</button></div>
   <div class="rapidas" id="qr"></div>
+  <div id="pesaje" class="hide"><label for="pz">Total del pesaje <span class="etiqueta" id="pze">Estimado</span></label>
+  <div class="pesa"><span aria-hidden="true">$</span><input id="pz" type="number" inputmode="numeric" min="0" step="1" enterkeyhint="done" aria-describedby="pzh"></div>
+  <p class="ayuda" id="pzh"></p></div>
   <fieldset class="pagos"><legend>Forma de pago</legend>${pago("efectivo","Efectivo",1)}${pago("transbank","Transbank")}${pago("transferencia","Transferencia")}${pago("debe","Fiado")}</fieldset>
   <details class="opc" id="opc"><summary><span>Más opciones<small>Cambiar fecha, total o cliente</small></span>${ICO.abajo}</summary>
   <label for="d">Fecha</label><input id="d" type="date" value="${hoy()}">
-  <label for="t">Total cobrado <span class="opcional">(solo si fue otro precio)</span></label><input id="t" type="number" inputmode="numeric" min="0" placeholder="Se calcula solo" enterkeyhint="done">
+  <div id="tw"><label for="t">Total cobrado <span class="opcional">(solo si fue otro precio)</span></label><input id="t" type="number" inputmode="numeric" min="0" placeholder="Se calcula solo" enterkeyhint="done"></div>
   <label for="c" id="cl">Cliente <span class="opcional">(opcional)</span></label><input id="c" autocomplete="off" maxlength="60" enterkeyhint="done" aria-describedby="ce"><p class="msg err hide" id="ce"></p></details>
   <div class="fijo"><p class="total" id="aviso" aria-live="polite"></p><button class="btn" id="go" type="submit">Guardar venta</button></div></form>${lista("L","Ventas de hoy")}`;
   const unidad=()=>findProd($("#p").value)?.unidad_venta==="g"?"g":"u";
@@ -456,22 +473,38 @@ function ventas(){
   const rapidas=()=>{ const op=rapidasDe(findProd($("#p").value));
     $("#qr").innerHTML=op.map((o,i)=>`<button type="button" data-i="${i}">${esc(o.txt||String(o.q))}</button>`).join("");
     $("#qr").querySelectorAll("button").forEach(b=>b.onclick=()=>{ const o=op[b.dataset.i];
-      $("#q").value=o.q;
+      $("#q").value=o.q; volverAlEstimado();
       if(o.total!=null){ paquete=o; $("#t").value=o.total; } else soltarPaquete();
       aviso(); }); };
   // Total estimado con el precio de lista, en una frase: "Total: $7.500 · 3 unidades a $2.500".
   const aviso=()=>{ const p=findProd($("#p").value), q=parseFloat($("#q").value)||0, t=$("#t").value;
     const pu=p&&p.precio_venta? (p.unidad_venta==="g"? `${clp(p.precio_venta*1000)} el kilo` : `${clp(p.precio_venta)}`) : "";
-    $("#aviso").innerHTML = !p ? "" : paquete && t===String(paquete.total) ? `Total: <b>${clp(t)}</b> · ${esc(paquete.txt)}, ${cantTxt(paquete.q,p.unidad_venta)}` : t!=="" ? `Total: <b>${clp(t)}</b> · precio cambiado` : p.precio_venta&&q>0 ? `Total: <b>${clp(p.precio_venta*q)}</b> · ${cantTxt(q,p.unidad_venta)} a ${pu}` : "";
+    const pz=$("#pz").value;
+    $("#aviso").innerHTML = !p ? "" : PESAJE[p.id] ? (pz!=="" ? `Total: <b>${clp(pz)}</b> · ${cantTxt(q,"u")}, ${pesoManual?"según balanza":"estimado"}` : "") : paquete && t===String(paquete.total) ? `Total: <b>${clp(t)}</b> · ${esc(paquete.txt)}, ${cantTxt(paquete.q,p.unidad_venta)}` : t!=="" ? `Total: <b>${clp(t)}</b> · precio cambiado` : p.precio_venta&&q>0 ? `Total: <b>${clp(p.precio_venta*q)}</b> · ${cantTxt(q,p.unidad_venta)} a ${pu}` : "";
     $("#ql").textContent = unidad()==="g" ? "Cantidad (gramos)" : "Cantidad (unidades)";
     $("#t").placeholder = p&&p.precio_venta&&q>0 ? `Se calcula solo: ${clp(p.precio_venta*q)}` : "Se calcula solo"; };
+  // Pesaje (Marraquetas, Hallullas): el total viene escrito con un estimado y Olga lo cambia por lo
+  // que marca la balanza. Si cambia la cantidad o el producto, vuelve al estimado, para que el número
+  // a la vista siempre corresponda a lo que se está vendiendo.
+  let pesoManual=false;
+  const pesaje=()=>{ const p=findProd($("#p").value), q=parseFloat($("#q").value)||0, es=!!(p&&PESAJE[p.id]);
+    $("#pesaje").classList.toggle("hide",!es); $("#tw").classList.toggle("hide",es);
+    if(!es) return;
+    if(!pesoManual) $("#pz").value = q>0 ? estimadoPesaje(p,q) : "";
+    $("#pze").classList.toggle("hide",pesoManual);
+    $("#pzh").textContent = pesoManual ? "Lo que marcó la balanza. Si cambias la cantidad, vuelve al estimado."
+      : `${cantTxt(q,"u")} × ${PESAJE[p.id].gramos} g a ${clp(PRECIO_KILO_PESAJE)} el kilo. Cámbialo por lo que marque la balanza.`; };
+  const volverAlEstimado=()=>{ pesoManual=false; pesaje(); };
+  $("#pz").oninput=()=>{ pesoManual=true; $("#pze").classList.add("hide"); $("#pzh").textContent="Lo que marcó la balanza. Si cambias la cantidad, vuelve al estimado."; aviso(); };
+  $("#pz").onblur=()=>{ if($("#pz").value===""){ volverAlEstimado(); aviso(); } };
+  $("#pz").onfocus=e=>e.target.select();
   rapidas();
   const fueraDePaquete=()=>{ if(paquete && parseFloat($("#q").value)!==paquete.q) soltarPaquete(); };
-  $("#p").oninput=()=>{ soltarPaquete(); aviso(); rapidas(); };
-  $("#q").oninput=()=>{ fueraDePaquete(); aviso(); }; $("#t").oninput=()=>{ paquete=null; aviso(); };
+  $("#p").oninput=()=>{ soltarPaquete(); volverAlEstimado(); aviso(); rapidas(); };
+  $("#q").oninput=()=>{ fueraDePaquete(); volverAlEstimado(); aviso(); }; $("#t").oninput=()=>{ paquete=null; aviso(); };
   $("#p").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); $("#q").focus(); } };
   $("#q").onfocus=e=>e.target.select();
-  const mover=d=>{ const q=parseFloat($("#q").value)||0, n=Math.max(paso(), q+d*paso()); $("#q").value=n; fueraDePaquete(); aviso(); };
+  const mover=d=>{ const q=parseFloat($("#q").value)||0, n=Math.max(paso(), q+d*paso()); $("#q").value=n; fueraDePaquete(); volverAlEstimado(); aviso(); };
   $("#qm").onclick=()=>mover(-1); $("#qp").onclick=()=>mover(1);
   // Fiado sin nombre no sirve: no se sabría a quién cobrarle. Por eso el nombre es obligatorio.
   const errCliente=m=>{ $("#ce").textContent=m||""; $("#ce").classList.toggle("hide",!m); $("#c").setAttribute("aria-invalid",m?"true":"false"); };
@@ -483,7 +516,9 @@ function ventas(){
     e.preventDefault();
     const p=findProd($("#p").value); const q=parseFloat($("#q").value);
     if(!p) return toast("Falta el producto: escribe su nombre y tócalo en la lista."); if(!(q>0)) return toast("Falta la cantidad: usa + o escribe cuántas vendiste.");
-    const t=$("#t").value, f=$("#fv").querySelector("input[name=f]:checked").value, c=$("#c").value.trim();
+    const pz=PESAJE[p.id]?$("#pz").value:null;
+    if(pz!==null && !(Number(pz)>0)){ $("#pz").focus(); return toast("Falta el total del pesaje: escribe lo que marca la balanza."); }
+    const t=pz!==null?pz:$("#t").value, f=$("#fv").querySelector("input[name=f]:checked").value, c=$("#c").value.trim();
     if(f==="debe" && !c){ $("#opc").open=true; errCliente("Falta el nombre de quien debe. Escríbelo para saber a quién cobrarle."); $("#c").focus(); return; }
     guardar($("#go"),"ventas",{ fecha:$("#d").value, producto_id:p.id, cantidad:q, total:t===""?null:Number(t), forma_pago:f, cliente:c||null, origen:"app" },`Venta guardada: ${p.nombre}, ${cantTxt(q,p.unidad_venta)}`);
   };

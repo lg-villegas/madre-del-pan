@@ -242,6 +242,17 @@ Corners are soft, and they grow with the size of the element. The small header b
 ### Quantity Stepper
 Two square 56px buttons (− and +) on a cream fill with a beige border and crust-brown drawn icons, either side of a centered 24px bold number. The step follows the product: 1 for items sold by the unit, 100 g for items sold by weight. Tapping the number selects it, so typing replaces it. Below it sits a row of four quick amounts in 48px white buttons: 2, 3, 6 and 12 by the unit, and ¼ kg, ½ kg, 1 kg and 2 kg by weight.
 
+Some products have their own quick amounts, set in code by product id: for example 5, 10 and 20 for Frances, and 4, 6 and 8 for the whole-grain breads. All other products sold by the unit get 1, 2 and 3. A quick amount can also be a package. Dulce has "1 paquete", "2 paquetes" and "3 paquetes": each sets the units (6, 12 or 18) and the exact total ($2.000, $4.000 or $6.000). The package total is dropped if the quantity or product changes, or another total is typed.
+
+### Weighing Total ("Total del pesaje")
+For products asked for by the unit but charged by what the scale shows (Marraquetas, Hallullas). It sits right below the quick amounts, always visible, never inside "Más opciones".
+- **Label:** "Total del pesaje" (16px semibold, brown-black), with an **"Estimado"** tag beside it while the amount is the estimate. The tag is a cream pill with 16px semibold crust-brown text.
+- **Field:** 56px tall, white with a beige border. A "$" prefix and the amount are both in 20px bold brown-black tabular figures. Tapping it selects the amount, so typing replaces it.
+- **Help line:** 16px ash below the field. While estimated it explains the sum ("3 unidades × 104 g a $2.500 el kilo. Cámbialo por lo que marque la balanza."). Once typed: "Lo que marcó la balanza. Si cambias la cantidad, vuelve al estimado."
+- **Behavior:** the estimate is units × average baked weight × the price per kilo, rounded to the peso. Typing a value removes the "Estimado" tag. Changing the quantity or the product brings back the estimate, so the visible number always matches the sale. Emptying the field and leaving it also brings back the estimate. Saving with no amount is blocked with a plain message. The exact amount written is what gets saved.
+- **Bottom total line:** "Total: **$780** · 3 unidades, estimado" or "…, según balanza".
+- For these products the "Total cobrado" field in "Más opciones" is hidden, so there is only one total. The price per kilo is a temporary constant in code (`PRECIO_KILO_PESAJE`) until the prices in Supabase are adjusted.
+
 ### Choice Buttons
 Used for payment method instead of a dropdown: a 2×2 grid of 56px buttons, which are radio inputs underneath. Unselected buttons are white with a beige border and semibold text. The selected one has a 2px crust-brown border, a cream fill, and bold crust-brown text. It is never solid brown, which stays reserved for the save button.
 
