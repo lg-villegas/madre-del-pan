@@ -6,25 +6,25 @@
 
 web
 
-Installable PWA (`manifest.webmanifest`, `sw.js`), used mainly on phones. Mobile web, not native. Olga uses an Android phone (Chrome), which sets the baseline for voice recognition and testing.
+Installable PWA (`manifest.webmanifest`, `sw.js`), used mainly on phones. Mobile web, not native. The primary user works on an Android phone (Chrome), which sets the baseline for voice recognition and testing.
 
 ## Users
 
-- **Olga (primary user):** an expert baker. Today she keeps the bakery's records by talking them through, not by writing them down, and she is not an administration specialist. Every design decision is measured first against her: whether she can log something by voice or with a tap, and whether she can understand what the app tells her without accounting knowledge.
+- **Production operator (*operadora de producción*, primary user):** she bakes and keeps the bakery's records by talking them through, not by writing them down, and she is not an administration specialist. Every design decision is measured first against her: whether she can log something by voice or with a tap, and whether she can understand what the app tells her without accounting knowledge.
 - **Rest of the team:** the code defines three roles. Operador/a logs sales, production, waste and purchases. Encargado/a can also void entries, see the summary and import. Dueño/a can also manage the team.
-- **Open:** which of these roles Olga holds in the app. She needs to see costs, purchases and the summary, which today requires encargado/a or dueño/a.
+- **Open:** which of these roles the production operator holds in the app. She needs to see costs, purchases and the summary, which today requires encargado/a or dueño/a.
 
 ## Product Purpose
 
 Madre del Pan's own app for logging the bakery's day and understanding it. It succeeds when:
 
-1. Olga can log sales, production, waste and purchases by voice or on screen, as easily as she says them out loud today.
+1. The production operator can log sales, production, waste and purchases by voice or on screen, as easily as she says them out loud today.
 2. She can see inventory, the weekly production cost, sales and purchases, plus useful comparisons between them. Each result comes with a short, plain explanation of what it means for the bakery.
 3. Paper and Excel are no longer needed.
 
 ## Positioning
 
-This is Madre del Pan's own internal tool, built only for this bakery and its team. It fits how Madre del Pan actually runs rather than working like a generic POS: daily production, waste with this bakery's own reasons, sales on credit (*fiado*), and the payment methods its customers use. It follows the way Olga already works, by talking, instead of asking her to learn bookkeeping.
+This is Madre del Pan's own internal tool, built only for this bakery and its team. It fits how Madre del Pan actually runs rather than working like a generic POS: daily production, waste with this bakery's own reasons, sales on credit (*fiado*), and the payment methods its customers use. It follows the way the team already works, by talking, instead of asking them to learn bookkeeping.
 
 ## Operating Context
 
@@ -62,7 +62,7 @@ Real usage at Madre del Pan exists, but no testimonials, metrics, customer list 
 2. **Large type and high contrast.** Everything has to be readable at a glance, in a bright bakery, without glasses.
 3. **Very few steps.** Each entry takes as few actions as possible, with no detours and no extra confirmations.
 4. **Big buttons.** Touch targets are generous, easy to hit with floury fingers and without precision.
-5. **Bakery language, not accounting language.** Use the words Olga and the team already say out loud. Avoid financial jargon.
+5. **Bakery language, not accounting language.** Use the words the team already says out loud. Avoid financial jargon.
 6. **Mistakes are easy to undo.** Every entry can be reversed right away and simply, with no penalty and no fear of breaking anything.
 7. **Results explained in plain sentences.** Numbers come with a short explanation of what they mean for the bakery, never as a bare figure.
 8. **Made for this team.** Design for Madre del Pan's own staff, products and routines.

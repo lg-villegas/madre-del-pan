@@ -163,7 +163,7 @@ const PESAJE = {
   "bb87c085-bb50-4508-a634-2ccd07537d4b": { gramos:74 },    // Hallullas
 };
 const estimadoPesaje = (p,q) => Math.round(q * PESAJE[p.id].gramos / 1000 * PRECIO_KILO_PESAJE);
-// "Por monto": en los productos por peso (quesos, jamón, tocineta) Olga puede escribir los pesos que
+// "Por monto": en los productos por peso (quesos, jamón, tocineta) la operadora puede escribir los pesos que
 // pagó el cliente; los gramos se calculan con el precio por kilo guardado. La Natilla no lo lleva
 // porque se vende en potes estándar.
 const NATILLA_ID = "1a03e88a-d3d5-4376-8a99-d44abba2e157";
@@ -503,7 +503,7 @@ function ventas(){
     $("#aviso").innerHTML = !p ? "" : modo==="monto" ? (m>0 && Number(p.precio_venta)>0 ? `Total: <b>${clp(m)}</b> · ≈ ${cantTxt(gramosPorMonto(p,m),"g")} a ${pu}` : "") : PESAJE[p.id] ? (pz!=="" ? `Total: <b>${clp(pz)}</b> · ${cantTxt(q,"u")}, ${pesoManual?"según balanza":"estimado"}` : "") : paquete && t===String(paquete.total) ? `Total: <b>${clp(t)}</b> · ${esc(paquete.txt)}, ${cantTxt(paquete.q,p.unidad_venta)}` : t!=="" ? `Total: <b>${clp(t)}</b> · precio cambiado` : p.precio_venta&&q>0 ? `Total: <b>${clp(p.precio_venta*q)}</b> · ${cantTxt(q,p.unidad_venta)} a ${pu}` : "";
     $("#ql").textContent = unidad()==="g" ? "Cantidad (gramos)" : "Cantidad (unidades)";
     $("#t").placeholder = p&&p.precio_venta&&q>0 ? `Se calcula solo: ${clp(p.precio_venta*q)}` : "Se calcula solo"; };
-  // Pesaje (Marraquetas, Hallullas): el total viene escrito con un estimado y Olga lo cambia por lo
+  // Pesaje (Marraquetas, Hallullas): el total viene escrito con un estimado y la operadora lo cambia por lo
   // que marca la balanza. Si cambia la cantidad o el producto, vuelve al estimado, para que el número
   // a la vista siempre corresponda a lo que se está vendiendo.
   let pesoManual=false;
