@@ -93,6 +93,12 @@ body.escribiendo #toast{bottom:calc(16px + env(safe-area-inset-bottom))}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
 h2{font-size:20px;line-height:1.25;margin:0 0 6px;text-wrap:balance}.sub{color:var(--g);font-size:16px;margin:0 0 8px;text-wrap:pretty}
 .hide{display:none}
+main.ingreso{padding-top:calc(24px + env(safe-area-inset-top));padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+.bienvenida{text-align:center;padding:8px 0 4px}
+.bienvenida img{display:block;width:112px;height:112px;margin:0 auto 12px}
+.bienvenida h1{margin:0 0 6px;font-size:24px;line-height:1.25;color:var(--c);text-wrap:balance}
+.bienvenida p{margin:0 auto;max-width:32ch;color:var(--g);font-size:18px;text-wrap:pretty}
+main.ingreso .link{display:block;margin:8px auto 0;min-height:48px}
 </style>
 </head>
 <body>
@@ -176,9 +182,10 @@ function sinNegocio(){ $("#app").innerHTML = `<main><div class="card"><h2>Cuenta
 async function salir(){ await confirmarAnulacion(); try{ await sb.auth.signOut(); }catch{} try{ localStorage.removeItem(CUENTA_KEY); }catch{} S.user=null; S.offline=false; loginView(); }
 
 function loginView(){
-  $("#app").innerHTML = `<main><div class="card" style="margin-top:40px"><h2>Madre del Pan</h2><p class="sub">Ingresa con tu correo</p>
-  <label>Correo</label><input id="em" type="email" autocomplete="username" inputmode="email">
-  <label>Contraseña</label><input id="pw" type="password" autocomplete="current-password">
+  $("#app").innerHTML = `<main class="ingreso"><div class="card">
+  <div class="bienvenida"><img src="logo-192.png" alt="" width="112" height="112"><h1>Madre del Pan</h1><p>Hola. Entra con tu correo para anotar las ventas y la producción del día.</p></div>
+  <label for="em">Correo</label><input id="em" type="email" autocomplete="username" inputmode="email" placeholder="tucorreo@ejemplo.cl">
+  <label for="pw">Contraseña</label><input id="pw" type="password" autocomplete="current-password">
   <div id="lm"></div>${(c=>c.length?`<div class="msg ok">En este teléfono hay ${contar(c)} sin enviar de ${esc(c[0].email)}. Entra con esa cuenta y ${c.length===1?"se envía sola":"se envían solas"}.</div>`:"")(leerCola())}
   <button class="btn" id="bin">Entrar</button>
   <button class="link" id="bsu">Crear cuenta nueva</button></div></main>`;
