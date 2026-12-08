@@ -261,6 +261,12 @@ For every product sold by weight except Natilla (cheeses, ham, bacon, and any fu
 - Changing the product always returns to "Por peso" and clears the amount. In "Por monto", the "Total cobrado" field in "Más opciones" is hidden, so there is only one total.
 - Bottom total line: "Total: **$2.650** · ≈ 312 g a $8.500 el kilo".
 
+### Product Shortcuts (Producción)
+A grid of 8 product buttons, two per row, 52px tall: Frances, Baguette, Marraquetas, Dulce, Pan Andino, Multigrano, Pan de centeno and Cachitos, chosen by product id. Tapping one fills the "Otro producto" search field below; the chosen button gets the Choice Buttons selected style. Writing a product by hand also marks its button if it has one. Quick amounts are 10, 20, 30 and 50 units, adjustable per product id.
+
+### Raw-Material Estimate (Producción)
+Shown in the Sticky Save Bar before saving: "**30 Frances** = 3.150 g de masa · materia prima aprox. **$2.587**", with "Solo ingredientes (con su merma), sin ganancia." below in 16px ash. Grams are units × the product’s weight per unit. The cost follows the recipe: ingredients, sub-recipes in proportion to their yield, plus the recipe’s waste percentage, never the target profit. If any ingredient has no cost, only the grams are shown with "Sin costo: falta el costo de algún ingrediente de la receta."; no amount is ever estimated. Without a weight per unit, only the units are shown.
+
 ### Choice Buttons
 Used for payment method instead of a dropdown: a 2×2 grid of 56px buttons, which are radio inputs underneath. Unselected buttons are white with a beige border and semibold text. The selected one has a 2px crust-brown border, a cream fill, and bold crust-brown text. It is never solid brown, which stays reserved for the save button.
 

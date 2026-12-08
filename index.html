@@ -68,6 +68,12 @@ details.opc summary small{display:block;font-size:16px;font-weight:400;color:var
 .pesa input{min-height:56px;padding-left:32px;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
 .ayuda{margin:6px 0 0;font-size:16px;color:var(--g);text-wrap:pretty}
 .pagos.modo{margin:16px 0 0}
+.lbl{font-size:16px;font-weight:600;margin:16px 0 0}
+.atajos{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 0}
+.atajos button{min-height:52px;padding:4px 8px;border:1px solid var(--b);border-radius:12px;background:#fff;color:var(--tx);font-weight:600;line-height:1.2}
+.atajos button[aria-pressed=true]{border:2px solid var(--c);background:var(--c2);color:var(--c);font-weight:700}
+@media (hover:hover){.atajos button:hover{border-color:var(--c)}}
+.total small{display:block;font-size:16px;color:var(--g)}
 .gramos{margin:8px 0 0;font-size:16px;color:var(--g);font-variant-numeric:tabular-nums;text-wrap:pretty}
 .gramos b{font-size:24px;color:var(--tx);margin-right:6px}
 .gramos.err{padding:12px 14px;border-radius:10px;background:#fbe9e7;color:var(--mal)}
@@ -118,7 +124,7 @@ main.ingreso .link{display:block;margin:8px auto 0;min-height:48px}
 const SB_URL = "https://xhgzyiqamordqdmuubxg.supabase.co";
 const SB_KEY = "sb_publishable_064rwk7t3OEEQIiqWdgi7Q_hq1walle"; // clave pública: la seguridad la da el acceso por usuario (RLS)
 const sb = supabase.createClient(SB_URL, SB_KEY);
-const S = { user:null, negocio:null, rol:null, productos:[], insumos:[], tab:"ventas", nombreNeg:"" };
+const S = { user:null, negocio:null, rol:null, productos:[], insumos:[], recetas:[], componentes:[], tab:"ventas", nombreNeg:"" };
 const $ = s => document.querySelector(s);
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const clp = n => "$" + Math.round(Number(n)||0).toLocaleString("es-CL");
@@ -130,23 +136,39 @@ function cantTxt(q, unidad){
   if(unidad==="g") return q>=1000 ? (q/1000).toLocaleString("es-CL",{maximumFractionDigits:2})+" kg" : q.toLocaleString("es-CL")+" g";
   return q.toLocaleString("es-CL")+(q===1?" unidad":" unidades");
 }
+// Ids de productos en Supabase, en un solo lugar: las pantallas los usan por nombre corto, así no se
+// repiten ni dependen de cómo se escriba el nombre en la base.
+const PID = {
+  frances:         "1bf83385-d88c-4103-909a-71010f275e4f",
+  baguette:        "9a488904-83dc-4e23-ba6b-f77431ff074e",
+  marraquetas:     "26516c1a-33b0-4aea-9bbb-7c76afc15390",
+  hallullas:       "bb87c085-bb50-4508-a634-2ccd07537d4b",
+  dulce:           "98e78597-95d3-40d4-a0d9-cf9f8e79c506",
+  andino:          "f1b20dc3-35c8-4c65-9616-8a2f92783cb6",
+  multigrano:      "771e8ed3-6ec9-48f6-b361-2642f2aded79",
+  multigranoPasas: "7886917c-25e3-4eec-9637-c6b6e85d03e8",
+  centeno:         "2a988a46-3784-4328-b750-202701e7d244",
+  cachitos:        "65740165-5527-44dd-975a-86b5051e95ec",
+  oregano:         "149aea45-3891-48dd-b31f-927e2dac026c",
+  natilla:         "1a03e88a-d3d5-4376-8a99-d44abba2e157",
+};
 // Cantidades rápidas propias de algunos productos, por su id en Supabase (así no dependen de cómo
 // se escriba el nombre). Un número pone esa cantidad. Un botón con `total` es un paquete: pone la
 // cantidad en unidades y el total exacto cobrado. Los demás productos usan 1, 2 y 3; los que se
 // venden por peso, ¼ kg a 2 kg.
 const INTEGRAL = [4, 6, 8];
 const RAPIDAS_PRODUCTO = {
-  "1bf83385-d88c-4103-909a-71010f275e4f": [5, 10, 20],            // Frances
-  "98e78597-95d3-40d4-a0d9-cf9f8e79c506": [                       // Dulce: paquetes de 6 a $2.000
+  [PID.frances]: [5, 10, 20],
+  [PID.dulce]: [                       // paquetes de 6 a $2.000
     { q:6,  total:2000, txt:"1 paquete" },
     { q:12, total:4000, txt:"2 paquetes" },
     { q:18, total:6000, txt:"3 paquetes" },
   ],
-  "149aea45-3891-48dd-b31f-927e2dac026c": [8, 10, 16, 20],        // Pan de Oregano
-  "771e8ed3-6ec9-48f6-b361-2642f2aded79": INTEGRAL,               // Multigrano
-  "7886917c-25e3-4eec-9637-c6b6e85d03e8": INTEGRAL,               // Multigrano pasas
-  "2a988a46-3784-4328-b750-202701e7d244": INTEGRAL,               // Pan de centeno
-  "1a03e88a-d3d5-4376-8a99-d44abba2e157": [                       // Natilla: potes de 250 g a $2.500
+  [PID.oregano]: [8, 10, 16, 20],
+  [PID.multigrano]: INTEGRAL,
+  [PID.multigranoPasas]: INTEGRAL,
+  [PID.centeno]: INTEGRAL,
+  [PID.natilla]: [                     // potes de 250 g a $2.500
     { q:250, total:2500, txt:"1 pote" },
     { q:500, total:5000, txt:"2 potes" },
     { q:750, total:7500, txt:"3 potes" },
@@ -159,18 +181,55 @@ const PRECIO_KILO_PESAJE = 2500;
 // Productos que se piden por unidad pero se cobran por lo que marca la balanza. Gramos: peso
 // promedio horneado de una unidad, solo para el estimado. Por id de Supabase.
 const PESAJE = {
-  "26516c1a-33b0-4aea-9bbb-7c76afc15390": { gramos:104 },   // Marraquetas
-  "bb87c085-bb50-4508-a634-2ccd07537d4b": { gramos:74 },    // Hallullas
+  [PID.marraquetas]: { gramos:104 },
+  [PID.hallullas]: { gramos:74 },
 };
 const estimadoPesaje = (p,q) => Math.round(q * PESAJE[p.id].gramos / 1000 * PRECIO_KILO_PESAJE);
 // "Por monto": en los productos por peso (quesos, jamón, tocineta) la operadora puede escribir los pesos que
 // pagó el cliente; los gramos se calculan con el precio por kilo guardado. La Natilla no lo lleva
 // porque se vende en potes estándar.
-const NATILLA_ID = "1a03e88a-d3d5-4376-8a99-d44abba2e157";
+const NATILLA_ID = PID.natilla;
 const conMonto = p => !!p && p.unidad_venta==="g" && p.id!==NATILLA_ID;
 const gramosPorMonto = (p,m) => Math.round(m / Number(p.precio_venta));
 const SIN_PRECIO = "Este producto no tiene precio por kilo guardado, así que no se pueden calcular los gramos. Usa «Por peso».";
 const RAPIDAS_PESO = [{ q:250, txt:"¼ kg" }, { q:500, txt:"½ kg" }, { q:1000, txt:"1 kg" }, { q:2000, txt:"2 kg" }];
+// ---------- producción: atajos y costo de materia prima ----------
+const PRODUCCION_ATAJOS = ["frances","baguette","marraquetas","dulce","andino","multigrano","centeno","cachitos"];
+// Cantidades rápidas de producción, en unidades. Para cambiarlas en un producto: [PID.frances]: [30, 60, 90].
+const PRODUCCION_RAPIDAS_BASE = [10, 20, 30, 50];
+const PRODUCCION_RAPIDAS = {};
+const rapidasProduccion = p => (p && PRODUCCION_RAPIDAS[p.id] || PRODUCCION_RAPIDAS_BASE).map(q => ({ q }));
+// Costo de materia prima por gramo de una receta, igual que la vista v_costo_recetas de la base pero
+// SIN rentabilidad: suma de insumos (las subrecetas, de forma recursiva, en proporción a su
+// rendimiento) × (1 + merma_pct) ÷ rendimiento. Devuelve null si falta el costo de algún insumo o la
+// receta está incompleta: en ese caso no se muestra ningún monto.
+function costoGramoReceta(recetaId){
+  const R=new Map(S.recetas.map(r=>[r.id,r])), I=new Map(S.insumos.map(i=>[i.id,i]));
+  const tanda=(id,ruta)=>{
+    const r=R.get(id); if(!r || !(Number(r.rendimiento)>0) || ruta.length>12) return null;
+    const comps=S.componentes.filter(c=>c.receta_id===id); if(!comps.length) return null;
+    let suma=0;
+    for(const c of comps){
+      if(c.insumo_id){ const cu=I.get(c.insumo_id)?.costo_unitario;
+        if(cu==null || !isFinite(Number(cu))) return null;
+        suma+=Number(c.cantidad)*Number(cu); }
+      else if(c.subreceta_id){ const sr=R.get(c.subreceta_id);
+        if(ruta.includes(c.subreceta_id) || !sr || !(Number(sr.rendimiento)>0)) return null;
+        const t=tanda(c.subreceta_id, ruta.concat(c.subreceta_id)); if(t===null) return null;
+        suma+=Number(c.cantidad)*t/Number(sr.rendimiento); }
+    }
+    return suma; };
+  const r=R.get(recetaId), t=recetaId?tanda(recetaId,[recetaId]):null;
+  return t===null || !(t>0) ? null : t*(1+Number(r.merma_pct||0))/Number(r.rendimiento);
+}
+// Gramos de masa y costo de materia prima de una cantidad de unidades. Sin peso por unidad no hay
+// gramos; sin costo completo, costo = null.
+function masaYCosto(p,q){
+  const peso=Number(p?.peso_unitario); if(!p || !(peso>0) || !(q>0)) return null;
+  const gramos=q*peso, cg=costoGramoReceta(p.receta_id);
+  return { gramos, costo: cg===null ? null : gramos*cg };
+}
+const gramosTxt = g => Math.round(g).toLocaleString("es-CL")+" g";
 const rapidasDe = p => (p && RAPIDAS_PRODUCTO[p.id] || (p?.unidad_venta==="g" ? RAPIDAS_PESO : RAPIDAS_UNIDAD))
   .map(o => typeof o==="number" ? { q:o } : o);
 const PAGO = { efectivo:"Efectivo", transbank:"Transbank", transferencia:"Transferencia", debe:"Fiado" };
@@ -193,7 +252,7 @@ function toast(m, accion){
 // Sin señal, la app abre con la cuenta y las listas de productos guardadas la última vez que hubo
 // conexión (solo si esa cuenta sigue con la sesión abierta en este teléfono).
 function entrarSinSenal(c){
-  Object.assign(S, { user:{ id:c.id, email:c.email }, negocio:c.negocio, rol:c.rol, nombreNeg:c.nombreNeg, productos:c.productos||[], insumos:c.insumos||[], offline:true });
+  Object.assign(S, { user:{ id:c.id, email:c.email }, negocio:c.negocio, rol:c.rol, nombreNeg:c.nombreNeg, productos:c.productos||[], insumos:c.insumos||[], recetas:c.recetas||[], componentes:c.componentes||[], offline:true });
   appView();
 }
 async function start(){
@@ -216,14 +275,17 @@ async function start(){
   }
   if(!m || !m.length){ return sinNegocio(); }
   S.negocio = m[0].negocio_id; S.rol = m[0].rol; S.nombreNeg = m[0].negocios?.nombre || "Madre del Pan";
-  const [p,i] = await Promise.all([
-    sb.from("productos").select("id,nombre,categoria,precio_venta,unidad_venta,tipo").eq("activo",true).order("nombre"),
-    sb.from("insumos").select("id,nombre,unidad_base").eq("activo",true).order("nombre")
+  const [p,i,r,rc] = await Promise.all([
+    sb.from("productos").select("id,nombre,categoria,precio_venta,unidad_venta,tipo,peso_unitario,receta_id").eq("activo",true).order("nombre"),
+    sb.from("insumos").select("id,nombre,unidad_base,costo_unitario").eq("activo",true).order("nombre"),
+    sb.from("recetas").select("id,nombre,rendimiento,merma_pct"),
+    sb.from("receta_componentes").select("receta_id,insumo_id,subreceta_id,cantidad").limit(5000)
   ]);
   const mismo=cuenta?.id===S.user.id;
   S.productos = p.data || (mismo?cuenta.productos:[]) || []; S.insumos = i.data || (mismo?cuenta.insumos:[]) || [];
+  S.recetas = r.data || (mismo?cuenta.recetas:[]) || []; S.componentes = rc.data || (mismo?cuenta.componentes:[]) || [];
   S.offline = false;
-  try{ localStorage.setItem(CUENTA_KEY, JSON.stringify({ id:S.user.id, email:S.user.email, negocio:S.negocio, rol:S.rol, nombreNeg:S.nombreNeg, productos:S.productos, insumos:S.insumos })); }catch{}
+  try{ localStorage.setItem(CUENTA_KEY, JSON.stringify({ id:S.user.id, email:S.user.email, negocio:S.negocio, rol:S.rol, nombreNeg:S.nombreNeg, productos:S.productos, insumos:S.insumos, recetas:S.recetas, componentes:S.componentes })); }catch{}
   appView();
   enviarCola();
 }
@@ -574,18 +636,59 @@ function ventas(){
    });
 }
 // ---------- producción ----------
+// Se registra en unidades. Atajos para los productos de todos los días, −/+ y múltiplos rápidos, y antes
+// de guardar: gramos de masa y costo aproximado de materia prima según la receta.
 function produccion(){
-  $("#main").innerHTML = `<div class="card"><h2>Producción del día</h2><p class="sub">Lo que se horneó o preparó</p>${prodOpts()}
-  <label>Producto</label><input id="p" list="dlp" autocomplete="off">
-  <div class="row"><div><label>Cantidad</label><input id="q" type="number" inputmode="decimal" min="0" step="any"></div>
-  <div><label>Fecha</label><input id="d" type="date" value="${hoy()}"></div></div>
-  <button class="btn" id="go">Guardar producción</button></div>${lista("L")}`;
-  $("#go").onclick=()=>{ const p=findProd($("#p").value), q=parseFloat($("#q").value);
-    if(!p) return toast("Elige un producto de la lista"); if(!(q>0)) return toast("Cantidad inválida");
-    guardar($("#go"),"produccion",{ fecha:$("#d").value, producto_id:p.id, cantidad:q, origen:"app" },"Producción guardada"); };
-  sb.from("produccion").select("id,cantidad,costo_total,productos(nombre)").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100)
-   .then(({data,error})=>pintar("L","produccion",data||[],f=>`${esc(f.productos?.nombre)} × ${f.cantidad}${f.costo_total==null?"":`<small>costo ${clp(f.costo_total)}</small>`}`,
-     { error, cola:fl=>({ ...fl, costo_total:null, productos:{ nombre:S.productos.find(x=>x.id===fl.producto_id)?.nombre } }) }));
+  const atajos=PRODUCCION_ATAJOS.map(k=>S.productos.find(p=>p.id===PID[k])).filter(Boolean);
+  $("#main").innerHTML = `<form class="card" id="fpr" novalidate><h2>Producción del día</h2><p class="sub">Lo que se horneó o preparó, en unidades.</p>${prodOpts()}
+  <p class="lbl" id="pal">Producto</p>
+  <div class="atajos" id="pa" role="group" aria-labelledby="pal">${atajos.map(p=>`<button type="button" data-id="${p.id}" aria-pressed="false">${esc(p.nombre)}</button>`).join("")}</div>
+  <label for="p">Otro producto</label><input id="p" list="dlp" placeholder="Escribe para buscar" autocomplete="off" enterkeyhint="next">
+  <label for="q">Cantidad (unidades)</label>
+  <div class="cant"><button type="button" class="ico" id="qm" aria-label="Restar">${ICO.menos}</button><input id="q" type="number" inputmode="numeric" min="0" step="1" placeholder="0" enterkeyhint="done"><button type="button" class="ico" id="qp" aria-label="Sumar">${ICO.mas}</button></div>
+  <div class="rapidas" id="qr"></div>
+  <details class="opc" id="opc"><summary><span>Más opciones<small>Cambiar la fecha</small></span>${ICO.abajo}</summary>
+  <label for="d">Fecha</label><input id="d" type="date" value="${hoy()}"></details>
+  <div class="fijo"><p class="total" id="aviso" aria-live="polite"></p><button class="btn" id="go" type="submit">Guardar producción</button></div></form>${lista("L","Producción de hoy")}`;
+  const prod=()=>findProd($("#p").value);
+  const marcar=()=>{ const p=prod(); $("#pa").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed", String(!!p && b.dataset.id===p.id))); };
+  const rapidas=()=>{ const op=rapidasProduccion(prod());
+    $("#qr").innerHTML=op.map((o,i)=>`<button type="button" data-i="${i}">${o.q}</button>`).join("");
+    $("#qr").querySelectorAll("button").forEach(b=>b.onclick=()=>{ $("#q").value=op[b.dataset.i].q; aviso(); }); };
+  // Antes de guardar: "30 Frances = 3.150 g de masa · materia prima aprox. $2.587".
+  const aviso=()=>{ const p=prod(), q=parseFloat($("#q").value)||0;
+    if(!p || !(q>0)){ $("#aviso").innerHTML=""; return; }
+    const mc=masaYCosto(p,q), base=`<b>${q.toLocaleString("es-CL")} ${esc(p.nombre)}</b>`;
+    $("#aviso").innerHTML = !mc ? `${base} · ${cantTxt(q,"u")}`
+      : mc.costo===null ? `${base} = ${gramosTxt(mc.gramos)} de masa<small>Sin costo: falta el costo de algún ingrediente de la receta.</small>`
+      : `${base} = ${gramosTxt(mc.gramos)} de masa · materia prima aprox. <b>${clp(mc.costo)}</b><small>Solo ingredientes (con su merma), sin ganancia.</small>`; };
+  const elegir=p=>{ $("#p").value=p?p.nombre:""; marcar(); rapidas(); aviso(); };
+  $("#pa").querySelectorAll("button").forEach(b=>b.onclick=()=>elegir(S.productos.find(p=>p.id===b.dataset.id)));
+  $("#p").oninput=()=>{ marcar(); rapidas(); aviso(); };
+  $("#p").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); $("#q").focus(); } };
+  $("#q").oninput=aviso; $("#q").onfocus=e=>e.target.select();
+  const mover=d=>{ const q=parseFloat($("#q").value)||0; $("#q").value=Math.max(1,q+d); aviso(); };
+  $("#qm").onclick=()=>mover(-1); $("#qp").onclick=()=>mover(1);
+  rapidas();
+  $("#fpr").onsubmit=e=>{
+    e.preventDefault();
+    const p=prod(), q=parseFloat($("#q").value);
+    if(!p) return toast("Falta el producto: tócalo arriba, o escribe su nombre y elígelo de la lista.");
+    if(!(q>0)) return toast("Falta la cantidad: usa + o los botones de 10, 20, 30 o 50.");
+    guardar($("#go"),"produccion",{ fecha:$("#d").value, producto_id:p.id, cantidad:q, origen:"app" },`Producción guardada: ${q.toLocaleString("es-CL")} ${p.nombre}`);
+  };
+  sb.from("produccion").select("id,cantidad,producto_id,productos(nombre)").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100)
+   .then(({data,error})=>{
+     const pr=f=>S.productos.find(x=>x.id===f.producto_id);
+     const det=f=>{ const mc=masaYCosto(pr(f),Number(f.cantidad)); return !mc?"":mc.costo===null?gramosTxt(mc.gramos)+" de masa":`${gramosTxt(mc.gramos)} de masa · materia prima ≈ ${clp(mc.costo)}`; };
+     pintar("L","produccion",data||[],f=>`${esc(f.productos?.nombre||pr(f)?.nombre)} · ${cantTxt(f.cantidad,"u")}${det(f)?`<small>${det(f)}</small>`:""}`,{
+       error, que:f=>`${f.productos?.nombre||pr(f)?.nombre||""}, ${cantTxt(f.cantidad,"u")}`,
+       cola:fl=>({ ...fl, productos:{ nombre:S.productos.find(x=>x.id===fl.producto_id)?.nombre } }),
+       vacio:"Todavía no hay producción hoy. Cada tanda que guardes aparece aquí.",
+       resumen:fs=>{ const n=fs.length, u=fs.reduce((a,f)=>a+(Number(f.cantidad)||0),0);
+         const cs=fs.map(f=>masaYCosto(pr(f),Number(f.cantidad))?.costo ?? null), todos=cs.every(c=>c!==null), tot=cs.reduce((a,c)=>a+(c||0),0);
+         return `<p class="resumen">Hoy van ${n} ${n===1?"registro":"registros"} de producción, ${cantTxt(u,"u")} en total${todos&&n?`, con materia prima por aprox. ${clp(tot)}`:""}.</p>`; } });
+   });
 }
 // ---------- mermas ----------
 function mermas(){
