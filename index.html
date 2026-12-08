@@ -68,17 +68,12 @@ details.opc summary small{display:block;font-size:16px;font-weight:400;color:var
 .pesa input{min-height:56px;padding-left:32px;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
 .ayuda{margin:6px 0 0;font-size:16px;color:var(--g);text-wrap:pretty}
 .pagos.modo{margin:16px 0 0}
-.lbl{font-size:16px;font-weight:600;margin:16px 0 0}
 .ayuda{margin:8px 0 0}
 .plista{max-height:288px;overflow:auto;margin:8px 0 0;border:1px solid var(--b);border-radius:12px;background:#fff;overscroll-behavior:contain}
 .plista button{display:block;width:100%;min-height:48px;padding:8px 16px;border:0;border-bottom:1px solid var(--b);background:none;color:var(--tx);text-align:left;font:inherit;font-size:17px}
 .plista button:last-child{border-bottom:0}
 .plista button[aria-pressed=true]{background:var(--c2);color:var(--c);font-weight:700}
 .plista p{margin:0;padding:12px 16px}
-.atajos{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 0}
-.atajos button{min-height:52px;padding:4px 8px;border:1px solid var(--b);border-radius:12px;background:#fff;color:var(--tx);font-weight:600;line-height:1.2}
-.atajos button[aria-pressed=true]{border:2px solid var(--c);background:var(--c2);color:var(--c);font-weight:700}
-@media (hover:hover){.atajos button:hover{border-color:var(--c)}}
 .total small{display:block;font-size:16px;color:var(--g)}
 .gramos{margin:8px 0 0;font-size:16px;color:var(--g);font-variant-numeric:tabular-nums;text-wrap:pretty}
 .gramos b{font-size:24px;color:var(--tx);margin-right:6px}
@@ -198,8 +193,7 @@ const conMonto = p => !!p && p.unidad_venta==="g" && p.id!==NATILLA_ID;
 const gramosPorMonto = (p,m) => Math.round(m / Number(p.precio_venta));
 const SIN_PRECIO = "Este producto no tiene precio por kilo guardado, así que no se pueden calcular los gramos. Usa «Por peso».";
 const RAPIDAS_PESO = [{ q:250, txt:"¼ kg" }, { q:500, txt:"½ kg" }, { q:1000, txt:"1 kg" }, { q:2000, txt:"2 kg" }];
-// ---------- producción: atajos y costo de materia prima ----------
-const PRODUCCION_ATAJOS = ["frances","dulce","baguette","baguetton","marraquetas","hallullas","multigrano","centeno"];
+// ---------- producción: cantidades rápidas y costo de materia prima ----------
 // Cantidades rápidas de producción, en unidades. Para cambiarlas en un producto: [PID.frances]: [30, 60, 90].
 const PRODUCCION_RAPIDAS_BASE = [10, 20, 30, 50];
 const PRODUCCION_RAPIDAS = {};
@@ -670,14 +664,11 @@ function ventas(){
    });
 }
 // ---------- producción ----------
-// Se registra en unidades. Atajos para los productos de todos los días, −/+ y múltiplos rápidos, y antes
+// Se registra en unidades. Buscador con la lista completa a la vista, −/+ y múltiplos rápidos, y antes
 // de guardar: gramos de masa y costo aproximado de materia prima según la receta.
 function produccion(){
-  const atajos=PRODUCCION_ATAJOS.map(k=>S.productos.find(p=>p.id===PID[k])).filter(Boolean);
   $("#main").innerHTML = `<form class="card" id="fpr" novalidate><h2>Producción del día</h2><p class="sub">Lo que se horneó o preparó, en unidades.</p>
-  <p class="lbl" id="pal">Producto</p>
-  <div class="atajos" id="pa" role="group" aria-labelledby="pal">${atajos.map(p=>`<button type="button" data-id="${p.id}" aria-pressed="false">${esc(p.nombre)}</button>`).join("")}</div>
-  <label for="p">Otro producto</label><input id="p" type="search" placeholder="Escribe parte del nombre" autocomplete="off" enterkeyhint="search" aria-controls="pl">
+  <label for="p">Producto</label><input id="p" type="search" placeholder="Escribe parte del nombre" autocomplete="off" enterkeyhint="search" aria-controls="pl">
   <div class="plista" id="pl" role="group" aria-label="Todos los productos que se elaboran"></div>
   <label for="q">Cantidad (unidades)</label>
   <div class="cant"><button type="button" class="ico" id="qm" aria-label="Restar">${ICO.menos}</button><input id="q" type="number" inputmode="numeric" min="0" step="1" placeholder="0" enterkeyhint="done"><button type="button" class="ico" id="qp" aria-label="Sumar">${ICO.mas}</button></div>
@@ -685,11 +676,11 @@ function produccion(){
   <details class="opc" id="opc"><summary><span>Más opciones<small>Cambiar la fecha</small></span>${ICO.abajo}</summary>
   <label for="d">Fecha</label><input id="d" type="date" value="${hoy()}"></details>
   <div class="fijo"><p class="total" id="aviso" aria-live="polite"></p><button class="btn" id="go" type="submit">Guardar producción</button></div></form>${lista("L","Producción de hoy")}`;
-  // El buscador solo filtra la lista completa; el producto elegido queda en `sel` (por atajo o por la lista).
+  // El buscador solo filtra la lista completa; el producto elegido queda en `sel` (tocando la lista o escribiendo el nombre exacto).
   const todos=S.productos.filter(p=>p.tipo!=="reventa");
   let sel=null;
   const prod=()=>sel;
-  const marcar=()=>{ const p=prod(); document.querySelectorAll("#pa button,#pl button").forEach(b=>b.setAttribute("aria-pressed", String(!!p && b.dataset.id===p.id))); };
+  const marcar=()=>{ const p=prod(); document.querySelectorAll("#pl button").forEach(b=>b.setAttribute("aria-pressed", String(!!p && b.dataset.id===p.id))); };
   const filtrar=()=>{ const t=norm($("#p").value), fs=todos.filter(p=>!t || norm(p.nombre).includes(t));
     $("#pl").innerHTML = fs.length ? fs.map(p=>`<button type="button" data-id="${p.id}" aria-pressed="${String(sel?.id===p.id)}">${esc(p.nombre)}</button>`).join("")
       : `<p class="sub">No hay ningún producto con «${esc($("#p").value.trim())}». Prueba con otra parte del nombre.</p>`;
@@ -705,7 +696,6 @@ function produccion(){
       : mc.costo===null ? `${base} = ${gramosTxt(mc.gramos)} de masa<small>Sin costo: falta el costo de algún ingrediente de la receta.</small>`
       : `${base} = ${gramosTxt(mc.gramos)} de masa · materia prima aprox. <b>${clp(mc.costo)}</b><small>Solo ingredientes (con su merma), sin ganancia.</small>`; };
   const elegir=p=>{ sel=p||null; marcar(); rapidas(); aviso(); };
-  $("#pa").querySelectorAll("button").forEach(b=>b.onclick=()=>{ $("#p").value=""; filtrar(); elegir(S.productos.find(p=>p.id===b.dataset.id)); });
   // Escribir filtra; si el texto es justo el nombre de un producto, queda elegido.
   $("#p").oninput=()=>{ filtrar(); const p=findProd($("#p").value); if(p && p.tipo!=="reventa") elegir(p); };
   $("#p").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); const b=$("#pl button"); if(b && $("#pl").querySelectorAll("button").length===1) b.click(); $("#q").focus(); } };
