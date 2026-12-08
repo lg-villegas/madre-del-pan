@@ -70,6 +70,11 @@ details.opc summary small{display:block;font-size:16px;font-weight:400;color:var
 .pagos.modo{margin:16px 0 0}
 .lbl{font-size:16px;font-weight:600;margin:16px 0 0}
 .ayuda{margin:8px 0 0}
+.plista{max-height:288px;overflow:auto;margin:8px 0 0;border:1px solid var(--b);border-radius:12px;background:#fff;overscroll-behavior:contain}
+.plista button{display:block;width:100%;min-height:48px;padding:8px 16px;border:0;border-bottom:1px solid var(--b);background:none;color:var(--tx);text-align:left;font:inherit;font-size:17px}
+.plista button:last-child{border-bottom:0}
+.plista button[aria-pressed=true]{background:var(--c2);color:var(--c);font-weight:700}
+.plista p{margin:0;padding:12px 16px}
 .atajos{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 0}
 .atajos button{min-height:52px;padding:4px 8px;border:1px solid var(--b);border-radius:12px;background:#fff;color:var(--tx);font-weight:600;line-height:1.2}
 .atajos button[aria-pressed=true]{border:2px solid var(--c);background:var(--c2);color:var(--c);font-weight:700}
@@ -142,14 +147,13 @@ function cantTxt(q, unidad){
 const PID = {
   frances:         "1bf83385-d88c-4103-909a-71010f275e4f",
   baguette:        "9a488904-83dc-4e23-ba6b-f77431ff074e",
+  baguetton:       "89f3f208-aea4-4637-835b-150ac3687985",   // el "campesino"
   marraquetas:     "26516c1a-33b0-4aea-9bbb-7c76afc15390",
   hallullas:       "bb87c085-bb50-4508-a634-2ccd07537d4b",
   dulce:           "98e78597-95d3-40d4-a0d9-cf9f8e79c506",
-  andino:          "f1b20dc3-35c8-4c65-9616-8a2f92783cb6",
   multigrano:      "771e8ed3-6ec9-48f6-b361-2642f2aded79",
   multigranoPasas: "7886917c-25e3-4eec-9637-c6b6e85d03e8",
   centeno:         "2a988a46-3784-4328-b750-202701e7d244",
-  cachitos:        "65740165-5527-44dd-975a-86b5051e95ec",
   oregano:         "149aea45-3891-48dd-b31f-927e2dac026c",
   natilla:         "1a03e88a-d3d5-4376-8a99-d44abba2e157",
 };
@@ -195,7 +199,7 @@ const gramosPorMonto = (p,m) => Math.round(m / Number(p.precio_venta));
 const SIN_PRECIO = "Este producto no tiene precio por kilo guardado, así que no se pueden calcular los gramos. Usa «Por peso».";
 const RAPIDAS_PESO = [{ q:250, txt:"¼ kg" }, { q:500, txt:"½ kg" }, { q:1000, txt:"1 kg" }, { q:2000, txt:"2 kg" }];
 // ---------- producción: atajos y costo de materia prima ----------
-const PRODUCCION_ATAJOS = ["frances","baguette","marraquetas","dulce","andino","multigrano","centeno","cachitos"];
+const PRODUCCION_ATAJOS = ["frances","dulce","baguette","baguetton","marraquetas","hallullas","multigrano","centeno"];
 // Cantidades rápidas de producción, en unidades. Para cambiarlas en un producto: [PID.frances]: [30, 60, 90].
 const PRODUCCION_RAPIDAS_BASE = [10, 20, 30, 50];
 const PRODUCCION_RAPIDAS = {};
@@ -658,18 +662,26 @@ function ventas(){
 // de guardar: gramos de masa y costo aproximado de materia prima según la receta.
 function produccion(){
   const atajos=PRODUCCION_ATAJOS.map(k=>S.productos.find(p=>p.id===PID[k])).filter(Boolean);
-  $("#main").innerHTML = `<form class="card" id="fpr" novalidate><h2>Producción del día</h2><p class="sub">Lo que se horneó o preparó, en unidades.</p>${prodOpts()}
+  $("#main").innerHTML = `<form class="card" id="fpr" novalidate><h2>Producción del día</h2><p class="sub">Lo que se horneó o preparó, en unidades.</p>
   <p class="lbl" id="pal">Producto</p>
   <div class="atajos" id="pa" role="group" aria-labelledby="pal">${atajos.map(p=>`<button type="button" data-id="${p.id}" aria-pressed="false">${esc(p.nombre)}</button>`).join("")}</div>
-  <label for="p">Otro producto</label><input id="p" list="dlp" placeholder="Escribe para buscar" autocomplete="off" enterkeyhint="next">
+  <label for="p">Otro producto</label><input id="p" type="search" placeholder="Escribe parte del nombre" autocomplete="off" enterkeyhint="search" aria-controls="pl">
+  <div class="plista" id="pl" role="group" aria-label="Todos los productos que se elaboran"></div>
   <label for="q">Cantidad (unidades)</label>
   <div class="cant"><button type="button" class="ico" id="qm" aria-label="Restar">${ICO.menos}</button><input id="q" type="number" inputmode="numeric" min="0" step="1" placeholder="0" enterkeyhint="done"><button type="button" class="ico" id="qp" aria-label="Sumar">${ICO.mas}</button></div>
   <div class="rapidas" id="qr"></div>
   <details class="opc" id="opc"><summary><span>Más opciones<small>Cambiar la fecha</small></span>${ICO.abajo}</summary>
   <label for="d">Fecha</label><input id="d" type="date" value="${hoy()}"></details>
   <div class="fijo"><p class="total" id="aviso" aria-live="polite"></p><button class="btn" id="go" type="submit">Guardar producción</button></div></form>${lista("L","Producción de hoy")}`;
-  const prod=()=>findProd($("#p").value);
-  const marcar=()=>{ const p=prod(); $("#pa").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed", String(!!p && b.dataset.id===p.id))); };
+  // El buscador solo filtra la lista completa; el producto elegido queda en `sel` (por atajo o por la lista).
+  const todos=S.productos.filter(p=>p.tipo!=="reventa");
+  let sel=null;
+  const prod=()=>sel;
+  const marcar=()=>{ const p=prod(); document.querySelectorAll("#pa button,#pl button").forEach(b=>b.setAttribute("aria-pressed", String(!!p && b.dataset.id===p.id))); };
+  const filtrar=()=>{ const t=norm($("#p").value), fs=todos.filter(p=>!t || norm(p.nombre).includes(t));
+    $("#pl").innerHTML = fs.length ? fs.map(p=>`<button type="button" data-id="${p.id}" aria-pressed="${String(sel?.id===p.id)}">${esc(p.nombre)}</button>`).join("")
+      : `<p class="sub">No hay ningún producto con «${esc($("#p").value.trim())}». Prueba con otra parte del nombre.</p>`;
+    $("#pl").querySelectorAll("button").forEach(b=>b.onclick=()=>elegir(todos.find(p=>p.id===b.dataset.id))); };
   const rapidas=()=>{ const op=rapidasProduccion(prod());
     $("#qr").innerHTML=op.map((o,i)=>`<button type="button" data-i="${i}">${o.q}</button>`).join("");
     $("#qr").querySelectorAll("button").forEach(b=>b.onclick=()=>{ $("#q").value=op[b.dataset.i].q; aviso(); }); };
@@ -680,10 +692,12 @@ function produccion(){
     $("#aviso").innerHTML = !mc ? `${base} · ${cantTxt(q,"u")}`
       : mc.costo===null ? `${base} = ${gramosTxt(mc.gramos)} de masa<small>Sin costo: falta el costo de algún ingrediente de la receta.</small>`
       : `${base} = ${gramosTxt(mc.gramos)} de masa · materia prima aprox. <b>${clp(mc.costo)}</b><small>Solo ingredientes (con su merma), sin ganancia.</small>`; };
-  const elegir=p=>{ $("#p").value=p?p.nombre:""; marcar(); rapidas(); aviso(); };
-  $("#pa").querySelectorAll("button").forEach(b=>b.onclick=()=>elegir(S.productos.find(p=>p.id===b.dataset.id)));
-  $("#p").oninput=()=>{ marcar(); rapidas(); aviso(); };
-  $("#p").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); $("#q").focus(); } };
+  const elegir=p=>{ sel=p||null; marcar(); rapidas(); aviso(); };
+  $("#pa").querySelectorAll("button").forEach(b=>b.onclick=()=>{ $("#p").value=""; filtrar(); elegir(S.productos.find(p=>p.id===b.dataset.id)); });
+  // Escribir filtra; si el texto es justo el nombre de un producto, queda elegido.
+  $("#p").oninput=()=>{ filtrar(); const p=findProd($("#p").value); if(p && p.tipo!=="reventa") elegir(p); };
+  $("#p").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); const b=$("#pl button"); if(b && $("#pl").querySelectorAll("button").length===1) b.click(); $("#q").focus(); } };
+  filtrar();
   $("#q").oninput=aviso; $("#q").onfocus=e=>e.target.select();
   const mover=d=>{ const q=parseFloat($("#q").value)||0; $("#q").value=Math.max(1,q+d); aviso(); };
   $("#qm").onclick=()=>mover(-1); $("#qp").onclick=()=>mover(1);
@@ -691,7 +705,7 @@ function produccion(){
   $("#fpr").onsubmit=e=>{
     e.preventDefault();
     const p=prod(), q=parseFloat($("#q").value);
-    if(!p) return toast("Falta el producto: tócalo arriba, o escribe su nombre y elígelo de la lista.");
+    if(!p) return toast("Falta el producto: toca uno de los botones o búscalo en la lista.");
     if(!(q>0)) return toast("Falta la cantidad: usa + o los botones de 10, 20, 30 o 50.");
     guardar($("#go"),"produccion",{ fecha:$("#d").value, producto_id:p.id, cantidad:q, origen:"app" },`Producción guardada: ${q.toLocaleString("es-CL")} ${p.nombre}`);
   };
