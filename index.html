@@ -72,6 +72,7 @@ details.opc summary small{display:block;font-size:16px;font-weight:400;color:var
 .ayuda{margin:6px 0 0;font-size:16px;color:var(--g);text-wrap:pretty}
 .pagos.modo{margin:16px 0 0}
 .ayuda{margin:8px 0 0}
+.plista[hidden]{display:none}
 .plista{max-height:288px;overflow:auto;margin:8px 0 0;border:1px solid var(--b);border-radius:12px;background:#fff;overscroll-behavior:contain}
 .plista button{display:block;width:100%;min-height:48px;padding:8px 16px;border:0;border-bottom:1px solid var(--b);background:none;color:var(--tx);text-align:left;font:inherit;font-size:17px}
 .plista button:last-child{border-bottom:0}
@@ -688,15 +689,22 @@ function ventas(){
    });
 }
 // ---------- selector de producto (Ventas, Producción y Mermas) ----------
-// Un solo componente para las tres pantallas. Buscador con la lista completa a la vista. Se elige tocando,
+// Un solo componente para las tres pantallas. Buscador con la lista recogida: se despliega al tocar el
+// buscador o al escribir, y se recoge al tocar fuera de él o con Escape, para que no tape la cantidad, la
+// forma de pago ni el resto de la pantalla. Se elige tocando,
 // con Enter (el primero de la lista filtrada) o solo, cuando el texto tiene 3 letras o más y deja un único
 // producto. Al elegir, el buscador y la lista se recogen en una tarjeta con «Cambiar» y la pantalla baja
 // lo justo para que se vea la cantidad. «Cambiar» borra la elección, deja el buscador vacío con el foco y
 // la lista completa, y avisa a la pantalla (alCambiar) para que limpie lo que dependía del producto.
 const selectorHTML = aria => `<label for="p" id="plb">Producto</label>
   <div class="elegido" id="pe" hidden><b id="pen"></b><button type="button" id="pc">Cambiar</button></div>
-  <div id="pb"><input id="p" type="search" placeholder="Escribe parte del nombre" autocomplete="off" enterkeyhint="search" aria-controls="pl">
-  <div class="plista" id="pl" role="group" aria-label="${aria}"></div></div>`;
+  <div id="pb"><input id="p" type="search" placeholder="Escribe parte del nombre" autocomplete="off" enterkeyhint="search" aria-controls="pl" aria-expanded="false">
+  <div class="plista" id="pl" role="group" aria-label="${aria}" hidden></div></div>`;
+// Despliega o recoge la lista de productos (si la pantalla actual tiene selector).
+function abrirLista(si){ const l=$("#pl"); if(!l) return; l.hidden=!si; $("#p")?.setAttribute("aria-expanded",String(si)); }
+// Tocar o pasar a cualquier otra cosa fuera del buscador y su lista la recoge. Un solo oyente para las
+// tres pantallas; tocar un producto de la lista no la recoge antes de elegirlo porque está dentro.
+["pointerdown","focusin"].forEach(ev=>document.addEventListener(ev, e=>{ const pb=$("#pb"); if(pb && !pb.contains(e.target)) abrirLista(false); }));
 function selectorProducto(todos, alElegir, alCambiar){
   let sel=null, fs=todos;
   const filtrar=()=>{ const t=norm($("#p").value); fs=todos.filter(p=>!t || norm(p.nombre).includes(t));
@@ -716,13 +724,15 @@ function selectorProducto(todos, alElegir, alCambiar){
     verCantidad(); };
   $("#pc").onclick=()=>{ sel=null; $("#pe").hidden=true; $("#pb").hidden=false; $("#p").value=""; filtrar();
     alCambiar?.(); $("#p").focus(); };
-  $("#p").oninput=()=>{ filtrar(); if(norm($("#p").value).length>=3 && fs.length===1) elegir(fs[0]); };
-  $("#p").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); if(fs.length) elegir(fs[0], { foco:$("#q") }); } };
+  $("#p").onfocus=$("#p").onclick=()=>abrirLista(true);
+  $("#p").oninput=()=>{ abrirLista(true); filtrar(); if(norm($("#p").value).length>=3 && fs.length===1) elegir(fs[0]); };
+  $("#p").onkeydown=e=>{ if(e.key==="Escape") abrirLista(false);
+    if(e.key==="Enter"){ e.preventDefault(); if(fs.length) elegir(fs[0], { foco:$("#q") }); } };
   filtrar();
   return ()=>sel;
 }
 // ---------- producción ----------
-// Se registra en unidades. Buscador con la lista completa a la vista, −/+ y múltiplos rápidos, y antes
+// Se registra en unidades. Buscador (la lista se despliega al tocarlo), −/+ y múltiplos rápidos, y antes
 // de guardar: gramos de masa y costo aproximado de materia prima según la receta.
 function produccion(){
   $("#main").innerHTML = `<form class="card" id="fpr" novalidate><h2>Producción del día</h2><p class="sub">Lo que se horneó o preparó, en unidades.</p>
@@ -776,7 +786,7 @@ function produccion(){
   }
 }
 // ---------- mermas ----------
-// Producto con buscador y la lista completa a la vista (elaborados y reventa). Al elegir uno que se vende
+// Producto con buscador y lista desplegable (elaborados y reventa). Al elegir uno que se vende
 // por gramo (quesos, jamón, tocineta, natilla) la pantalla entera pasa a gramos; el resto, en unidades.
 // Motivo en botones grandes y sin ninguno marcado de entrada.
 const MOTIVOS_MERMA = ["Accidente","Quemado","Estética","Prueba de producto","Añejo","Vencido","Otro"];
