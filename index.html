@@ -148,20 +148,22 @@ body.escribiendo .fijo{bottom:0}
 .pe-hero .bp{background:#fff;margin-top:12px}
 .bt.pe-ok i{background:var(--ok)}.bt.pe-falta i{background:var(--oro)}
 .pe-cal{margin-top:16px}
+.pe-meta{margin:8px 0 0;font-size:16px}
 .pe-mes{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
 .pe-mes b{font-size:18px}
 .pe-nav{min-width:48px;min-height:48px;border:1px solid var(--b);border-radius:12px;background:#fff;color:var(--c);font-size:24px;line-height:1}
 .pe-nav:disabled{opacity:.35}
-.pe-sem,.pe-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.pe-cal{max-width:100%;overflow:hidden;padding:3px}
+.pe-sem,.pe-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
 .pe-sem span{text-align:center;font-size:14px;font-weight:600;color:var(--g);padding:2px 0}
-.pe-c{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;aspect-ratio:1/1;min-height:44px;border:1px solid transparent;border-radius:10px;background:var(--c2);color:var(--tx);font:inherit;padding:0;font-variant-numeric:tabular-nums}
-.pe-c b{font-size:15px;line-height:1.1}.pe-c small{font-size:11px;font-weight:600;line-height:1.1;opacity:.95}
+.pe-c{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;aspect-ratio:1/1;min-width:0;overflow:hidden;border:1px solid transparent;border-radius:9px;background:var(--c2);color:var(--tx);font:inherit;padding:0;font-variant-numeric:tabular-nums}
+.pe-c b{font-size:14px;line-height:1.1}.pe-c small{font-size:10px;font-weight:600;line-height:1.1;opacity:.95;letter-spacing:-.2px}
 .pe-c.vacia{background:none}
 .pe-c.futuro{background:none;color:var(--g);opacity:.5}
 .pe-c.sin{background:#fff;border-color:var(--b)}
 .pe-pt{width:7px;height:7px;margin-top:3px;border-radius:50%;background:#fff;border:1px solid var(--g)}
 .pe-c.hoy{border:2px solid var(--tx)}
-.pe-c.sel{outline:3px solid var(--c);outline-offset:1px}
+.pe-c.sel{box-shadow:inset 0 0 0 3px var(--c),inset 0 0 0 5px #fff}
 .pe-ley{display:flex;flex-wrap:wrap;gap:6px 12px;margin:12px 0 4px;font-size:13px;color:var(--g)}
 .pe-ley span{display:flex;align-items:center;gap:4px}.pe-ley i{width:14px;height:14px;border-radius:4px;display:inline-block}
 .pe-ley i.pe-blanco{background:#fff;border:1px solid var(--g)}
@@ -1482,7 +1484,9 @@ async function pintarRS(){
 //  · Producción: ¿lo producido ese día, si se vendiera todo a precio de venta, cubre el día?
 //    (lo no vendido y la merma se miran en otra parte).
 //  · Ventas: ¿lo que de verdad se vendió cubre los gastos fijos del día, semana, mes, trimestre, semestre o año?
-// Un periodo pide gastos fijos solo por los días que tienen registros.
+// Producción: un periodo pide gastos fijos solo por los días que tienen registros.
+// Ventas: semana, mes, trimestre, semestre y año piden los gastos fijos del periodo completo (la meta),
+// y para el periodo en curso se dice cuánto hay que vender al día en los días que quedan.
 // En pantalla: el periodo actual grande y una lista de los anteriores; el detalle, al tocar.
 const PE = { modo:"produccion", per:{ produccion:"dia", ventas:"dia" }, n:0, fijos:null, precios:null, cache:new Map() };
 const PE_PER = { produccion:[["dia","Día"],["semana","Semana"],["mes","Mes"]],
@@ -1537,6 +1541,17 @@ const fijoDia = () => fijoMes()/peDias();
 const barraPE = pct => `<span class="bt ${pct>=100?"pe-ok":"pe-falta"}" aria-hidden="true"><i style="width:${Math.max(pct>0?2:0,Math.min(100,pct)).toFixed(1)}%"></i></span>`;
 const pctPE = (m,need) => need>0 ? Math.round(m/need*100) : 0;
 const difPE = (m,need) => m>=need ? `Sobran ${clp(m-need)}` : `Faltan ${clp(need-m)}`;
+const PE_MESES = { mes:1, trim:3, sem:6, anio:12 };
+const PE_NOM = { semana:"de la semana", mes:"del mes", trim:"del trimestre", sem:"del semestre", anio:"del año" };
+// Último día del periodo completo y sus gastos fijos (la meta en Ventas). Una semana = 12 meses ÷ 52 semanas.
+function finPerPE(g,per){ if(per==="semana") return masDias(g.desde,6); const d=fechaD(g.desde); return isoD(new Date(d.getFullYear(), d.getMonth()+PE_MESES[per], 0)); }
+const metaPE = per => per==="semana" ? fijoMes()*12/52 : fijoMes()*PE_MESES[per];
+// Meta en ventas: con el margen de cada $100 vendidos (el del periodo, o el de los últimos 30 días).
+function metaVentasPE(g,ratio){ const r = g.t.venta>0&&g.t.margen>0 ? g.t.margen/g.t.venta : ratio;
+  if(!(r>0)) return null; const meta=g.need/r, falta=Math.max(0,meta-g.t.venta);
+  let alDia=null, quedan=0;
+  if(g.actual && falta>0){ const cal=diasEntre(masDias(hoy(),1),g.fin); if(cal>0){ quedan=Math.max(1,Math.round(cal*peDias()/30.44)); alDia=falta/quedan; } }
+  return { meta, falta, sobra:Math.max(0,g.t.venta-meta), alDia, quedan }; }
 function equilibrio(modo){
   if(modo) PE.modo=modo; const md=PE.modo, vuelta=md==="produccion"?"Producción":"Ventas";
   const per=PE_PER[md].map(([v,t])=>`<label><input type="radio" name="peper" value="${v}"${PE.per[md]===v?" checked":""}><span>${t}</span></label>`).join("");
@@ -1552,7 +1567,8 @@ function equilibrio(modo){
 // Detalle de un día o periodo, para abrir al tocar.
 function detallePE(g,md){ const nada=md==="produccion"?"producción":"ventas"; const k=g.t.margen>0?g.need/g.t.margen:null;
     const fila=(l,v)=>`<li><span>${l}</span><b>${v}</b></li>`;
-    let h=`<ul class="bp">${fila(md==="produccion"?"Venta si se vende todo":"Vendido",clp(g.t.venta))}${fila("Materia prima",clp(g.t.costo))}${fila("Margen",clp(g.t.margen))}${fila(`Gastos fijos${g.dia?"":` (${g.t.dias} ${g.t.dias===1?"día":"días"} con ${nada})`}`,clp(g.need))}</ul>`;
+    let h=`<ul class="bp">${fila(md==="produccion"?"Venta si se vende todo":"Vendido",clp(g.t.venta))}${fila("Materia prima",clp(g.t.costo))}${fila("Margen",clp(g.t.margen))}${fila(g.meta?`Gastos fijos ${PE_NOM[g.per]}`:`Gastos fijos${g.dia?"":` (${g.t.dias} ${g.t.dias===1?"día":"días"} con ${nada})`}`,clp(g.need))}${g.mv?fila("Meta de ventas",clp(g.mv.meta)):""}</ul>`;
+    if(g.meta && g.primero && g.primero>g.desde) h+=`<p class="ayuda">Hay ventas registradas desde el ${esc(diaTxt(g.primero).replace(/^\S+ /,""))}; los días anteriores cuentan como sin ventas.</p>`;
     if(md==="produccion" && k && k>1) h+=`<p class="ayuda">Para cubrirlo, con la misma mezcla, había que producir ${k>=2?`${k.toLocaleString("es-CL",{maximumFractionDigits:1})} veces lo que se hizo`:`${Math.round((k-1)*100)}% más de cada producto`}.</p>`;
     if(g.t.sinPrecio) h+=`<p class="ayuda">${g.t.sinPrecio} ${g.t.sinPrecio===1?"registro":"registros"} sin precio de venta no se cuentan.</p>`;
     if(g.dia && g.prod.length) h+=`<details class="pe-sub"><summary>Ver productos (${g.prod.length})</summary><ul class="bp">${g.prod.map(x=>`<li><span>${esc(x.nombre)}</span><b>${cantTxt(x.q,x.unidad)}</b><small>${clp(x.venta)} · margen ${clp(x.venta-x.costo)}${md==="produccion"&&k&&k>1?` · para cubrir: ${cantTxt(Math.ceil(x.q*k),"unidad")}`:""}</small></li>`).join("")}</ul></details>`;
@@ -1566,7 +1582,7 @@ function extrasPE(md,ref){ const fd=fijoDia(), nada=md==="produccion"?"producci�
       <ul class="bp">${r.prod.filter(x=>x.q>0).map(x=>`<li><span>${esc(x.nombre)}</span><b>${cantTxt(x.unidad==="g"?Math.round(x.q/dr*k):Math.ceil(x.q/dr*k),x.unidad)}</b><small>hoy ${cantTxt(x.unidad==="g"?Math.round(x.q/dr):Math.round(x.q/dr*10)/10,x.unidad)} al día</small></li>`).join("")}</ul></details>`; } }
   const fm=fijoMes(), dias=peDias();
   html+=`<details class="card opc pe-opc" id="pecfg"><summary><span>Gastos fijos<small>${clp(fd)} por día</small></span>${ICO.abajo}</summary>
-    <p class="ayuda">${clp(fm)} al mes ÷ ${dias} días de trabajo. Un periodo cuenta solo los días con ${nada} registrada.</p>
+    <p class="ayuda">${clp(fm)} al mes ÷ ${dias} días de trabajo. ${md==="ventas"?"Semana, mes, trimestre, semestre y año piden los gastos fijos completos del periodo (una semana es el año ÷ 52).":`Un periodo cuenta solo los días con ${nada} registrada.`}</p>
     <label for="pedias">Días de trabajo al mes</label><input id="pedias" type="number" inputmode="numeric" min="1" max="31" step="1" value="${dias}">
     <ul class="bp">${PE.fijos.map(f=>`<li><span>${esc(f.concepto)}</span><b>${clp(f.monto_mensual)}</b></li>`).join("")}</ul></details>`;
   return html; }
@@ -1631,15 +1647,23 @@ async function pintarPE(){
   catch(e){ if(yo===PE.n) hero.innerHTML=`<div class="msg err">No se pudo leer: ${esc(motivo(e))}. Revisa la señal y vuelve a elegir el periodo.</div>`; return; }
   if(yo!==PE.n || !$("#pehero")) return;
   const fd=fijoDia(), nada=md==="produccion"?"producción":"ventas";
-  const gs=ps.map(g=>({ ...g, ...sumarPE(filas.filter(f=>f.fecha>=g.desde&&f.fecha<=g.hasta),md) })).map(g=>({ ...g, need:fd*g.t.dias, pct:pctPE(g.t.margen,fd*g.t.dias) }));
+  const per=PE.per[md], meta=md==="ventas";
+  // Margen de cada $100 vendidos en los últimos 30 días, por si un periodo aún no tiene ventas.
+  const rr = ref ? sumarPE(ref,"ventas").t : null, ratio = rr && rr.venta>0 && rr.margen>0 ? rr.margen/rr.venta : null;
+  const gs=ps.map((g,i)=>{ const fs=filas.filter(f=>f.fecha>=g.desde&&f.fecha<=g.hasta), x={ ...g, ...sumarPE(fs,md), per, actual:i===0, primero:fs.length?fs[0].fecha:null };
+    if(meta){ x.meta=true; x.fin=finPerPE(g,per); x.need=metaPE(per); } else x.need=fd*x.t.dias;
+    x.pct=pctPE(x.t.margen,x.need); if(meta) x.mv=metaVentasPE(x,ratio); return x; });
   const detalle=g=>detallePE(g,md);
+  // Texto corto de cuánto falta o sobra: en ventas, en dinero de ventas; en producción, en margen.
+  const difTxt=g=> g.mv ? (g.mv.falta>0 ? `${g.actual?"Faltan":"Faltaron"} ${clp(g.mv.falta)} en ventas` : `Se cubrió, con ${clp(g.mv.sobra)} de ventas de más`) : `${difPE(g.t.margen,g.need)} para cubrir los gastos fijos`;
   // El periodo actual, grande.
   const g0=gs[0];
-  hero.innerHTML = !g0.t.n ? `<div class="pe-hero"><span class="pe-tit">${esc(g0.txt)}</span><p class="sub">Todavía no hay ${nada} registrada.</p></div>`
-    : `<details class="pe-hero"><summary><span class="pe-tit">${esc(g0.txt)}</span><span class="pe-big ${g0.pct>=100?"ok":"falta"}">${g0.pct}%</span>${barraPE(g0.pct)}<span class="pe-dif">${difPE(g0.t.margen,g0.need)} para cubrir los gastos fijos</span><span class="pe-ver">Ver detalle</span></summary>${detalle(g0)}</details>`;
+  const metaTxt = g0.mv ? `<span class="pe-dif"><b>Meta ${PE_NOM[per]}: vender ${clp(g0.mv.meta)}</b><br>Llevas ${clp(g0.t.venta)}. ${difTxt(g0)}.${g0.mv.alDia?`<br>Quedan unos ${g0.mv.quedan} ${g0.mv.quedan===1?"día":"días"} de trabajo: ${clp(g0.mv.alDia)} al día.`:""}</span>` : `<span class="pe-dif">${difTxt(g0)}</span>`;
+  hero.innerHTML = !g0.t.n && !g0.mv ? `<div class="pe-hero"><span class="pe-tit">${esc(g0.txt)}</span><p class="sub">Todavía no hay ${nada} registrada.</p></div>`
+    : `<details class="pe-hero"><summary><span class="pe-tit">${esc(g0.txt)}</span><span class="pe-big ${g0.pct>=100?"ok":"falta"}">${g0.pct}%</span>${barraPE(g0.pct)}${metaTxt}<span class="pe-ver">Ver detalle</span></summary>${detalle(g0)}</details>`;
   // Los anteriores, en lista.
   const ant=gs.slice(1).filter(g=>g.t.n);
-  let html = ant.length ? `<div class="card"><h2>Anteriores</h2>${ant.map(g=>`<details class="bd"><summary><span class="bl">${esc(g.txt)}</span>${barraPE(g.pct)}<b>${g.pct}%</b><small>${difPE(g.t.margen,g.need).toLowerCase()}</small></summary><div class="pe-det">${detalle(g)}</div></details>`).join("")}</div>` : "";
+  let html = ant.length ? `<div class="card"><h2>Anteriores</h2>${ant.map(g=>`<details class="bd"><summary><span class="bl">${esc(g.txt)}</span>${barraPE(g.pct)}<b>${g.pct}%</b><small>${g.mv?`meta ${clp(g.mv.meta)} · ${difTxt(g).replace(/^./,c=>c.toLowerCase())}`:difPE(g.t.margen,g.need).toLowerCase()}</small></summary><div class="pe-det">${detalle(g)}</div></details>`).join("")}</div>` : "";
   html+=extrasPE(md,ref);
   out.innerHTML=html;
   enlazarExtrasPE();
