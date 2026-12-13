@@ -163,9 +163,16 @@ main.ingreso .link{display:block;margin:8px auto 0;min-height:48px}
 .ing:first-child{border-top:0}
 .ing>b{display:block;font-weight:600;overflow-wrap:anywhere}
 .ing>small{display:block;font-size:16px;color:var(--g);font-variant-numeric:tabular-nums}
-.ingq{display:flex;gap:8px;margin-top:8px}
-.ingq .conu{flex:1;min-width:0}
-.ingq button{flex:none;min-width:88px;min-height:56px;padding:0 12px;border:1px solid var(--b);border-radius:12px;background:#fff;color:var(--mal);font-size:16px;font-weight:600}
+.ingt{display:flex;align-items:flex-start;gap:8px}
+.ingt>span{flex:1;min-width:0}
+.ingt b{display:block;font-weight:600;overflow-wrap:anywhere}
+.ingt small{display:block;font-size:16px;color:var(--g);font-variant-numeric:tabular-nums}
+.ingt .quitar{flex:none;min-height:44px;padding:0 4px 0 12px;border:0;background:none;color:var(--mal);font-size:16px;font-weight:600}
+.ingq{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:8px}
+.ingq .conu input{padding-right:64px}
+.ingq .conu input:disabled{background:var(--c2);color:var(--g)}
+.pbase{display:flex;align-items:center;justify-content:center;min-height:56px;margin:0;padding:0 8px;border-radius:10px;background:var(--c2);color:var(--c);font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;text-align:center}
+.base100{margin:12px 0 4px;padding:10px 12px;border-radius:10px;background:var(--c2);font-size:16px;text-wrap:pretty}
 .ing input[aria-invalid=true]{border:2px solid var(--mal)}
 .btn.sec{background:#fff;color:var(--c);border:2px solid var(--c)}
 .cuenta{margin:12px 0 0;padding:12px 14px;border-radius:12px;background:var(--c2);font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;text-wrap:pretty}
@@ -1335,6 +1342,25 @@ function cifras(r, comps=compsDe(r.id), rend=r.rendimiento, merma=r.merma_pct){
   return { ...t, bruto:t.costo*(1+m), merma:m, rend:rd, ok:!t.faltan.length && comps.length>0 && rd>0 }; }
 const pctTxt = m => `${numTxt(m*100,1)} %`;
 const sumaCant = filas => filas.reduce((a,f)=>a+(Number(f.cantidad)||0),0);
+// Porcentaje panadero. La base (100 %) es la harina de la propia receta. Si no lleva harina suelta, la base
+// es la masa base que lleva dentro (una receta base que sí tiene harina, como la masa de empaque en el
+// cachito). Un jarabe o un relleno sin harina ni masa queda sin %: solo gramos. Solo cuentan los
+// ingredientes en gramos o mililitros; los que van por unidad (huevos) no llevan %.
+const conPct = f => ["g","ml"].includes(unidadComp(f));
+function basePan(filas){
+  const I=mapI(), R=mapR();
+  const har=filas.filter(f=>{ const i=f.insumo_id && I.get(f.insumo_id); return i && esHarina(i) && i.unidad_base==="g"; });
+  if(har.length) return { tipo:"harina", g:sumaCant(har), es:new Set(har), nombre:"harina" };
+  const masa=filas.filter(f=>{ const s=f.subreceta_id && R.get(f.subreceta_id); return s && analizarTanda(compsDe(s.id),[s.id]).harina>0; });
+  if(masa.length) return { tipo:"masa", g:sumaCant(masa), es:new Set(masa), nombre:listaNombres([...new Set(masa.map(nombreComp))]) };
+  return { tipo:null, g:0, es:new Set(), nombre:"" };
+}
+const pctDe = (f,b) => b.g>0 && conPct(f) ? (Number(f.cantidad)||0)/b.g*100 : null;
+const pctCorto = p => `${numTxt(p,1)} %`;
+// "Base 100 %: 10 kg de harina." para el detalle y la edición.
+const baseTxt = b => b.tipo==="harina" ? `Base 100 %: ${kgTxt(b.g)} de harina.`
+  : b.tipo==="masa" ? `Base 100 %: ${kgTxt(b.g)} de ${esc(b.nombre)} (no lleva harina suelta).`
+  : "No lleva harina ni masa base: va solo en gramos.";
 const enLinea = () => !S.offline && navigator.onLine;
 // Vuelve a leer recetas, componentes e insumos de la base y guarda la copia del teléfono.
 async function recargarRecetario(){
@@ -1420,8 +1446,10 @@ function vistaReceta(){
       <div class="rapidas" id="rkr"></div><div class="cuenta" id="rkc" aria-live="polite"></div>
       ${propios.length?`${ajenos.length?`<h3 class="grupo">Productos de esta masa</h3>`:""}<p class="sub nota">Cada número es si toda la masa se usa para ese producto.</p><div id="rku1"></div>`:""}
       ${ajenos.length?`<h3 class="grupo">Productos que llevan esta masa</h3><p class="sub nota">Cada número es si toda la masa se usa en esa receta.</p><div id="rku2"></div>`:""}`) : "";
-  const secIng = seccionRC("si","Ingredientes", comps.length?`${comps.length} ${comps.length===1?"ingrediente":"ingredientes"}`:"Todavía no tiene ingredientes",
-    `<p class="sub nota">${porHarina?`Para ${kgTxt(c.harina)} de harina.`:"Para la receta completa."} Toca un ingrediente para ver su precio.</p><div id="ril">${comps.map(filaIngrediente).join("")}</div>`);
+  const bp=basePan(comps), totPct=comps.reduce((a,k)=>a+(pctDe(k,bp)||0),0);
+  const secIng = seccionRC("si","Ingredientes", comps.length?`${comps.length} ${comps.length===1?"ingrediente":"ingredientes"}${bp.g>0?` · fórmula ${pctCorto(totPct)}`:""}`:"Todavía no tiene ingredientes",
+    `<p class="sub nota">${baseTxt(bp)} Toca un ingrediente para ver su precio.</p><div id="ril">${comps.map(k=>filaIngrediente(k,bp)).join("")}</div>
+    ${gestor()?`<button class="btn sec" id="rag" type="button">Agregar ingrediente</button>`:""}`);
   const porUnidad=[...propios,...ajenos].filter(u=>u.cu!==null && (u.p.unidad_venta==="g"||Number(u.p.peso_unitario)>0))
     .map(u=>`<div class="item"><div>${esc(u.p.nombre)}<small>${detUnid(u)}</small></div><b class="cuesta">${u.p.unidad_venta==="g"?`${clp(u.cu*1000)}<small>el kilo</small>`:`${clp(u.cu*Number(u.p.peso_unitario))}<small>cada uno</small>`}</b></div>`).join("");
   const secCos = c.ok ? seccionRC("sc","Costos",porUnidad?"Ingredientes, merma y costo por unidad":"Ingredientes y merma",
@@ -1441,6 +1469,7 @@ function vistaReceta(){
   $("#ril").querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>irRC({ vista:"receta", id:b.dataset.r, kg:null }));
   $("#ril").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>irRC({ vista:"insumo", insumo:b.dataset.i, desde:"receta" }));
   if($("#red")) $("#red").onclick=()=>{ if(!enLinea()) return toast("Sin señal: para cambiar una receta hace falta internet."); empezarEdicion(r); };
+  if($("#rag")) $("#rag").onclick=()=>{ if(!enLinea()) return toast("Sin señal: para cambiar una receta hace falta internet."); RC.focoAgregar=true; empezarEdicion(r); };
   if($("#rk")){
     const saco=S.insumos.find(i=>norm(i.nombre)==="harina")?.presentacion, sacoKg=Number(saco)>=5000?Number(saco)/1000:null;
     const kgReceta=String(Math.round(base)/1000);
@@ -1461,10 +1490,10 @@ function vistaReceta(){
   }
 }
 // Cada ingrediente se toca para ver su precio y sus compras; una masa base abre su propia receta.
-function filaIngrediente(k){
-  const u=unidadComp(k), cst=costoComp(k), nom=esc(nombreComp(k));
+function filaIngrediente(k, bp){
+  const u=unidadComp(k), cst=costoComp(k), nom=esc(nombreComp(k)), pc=bp?pctDe(k,bp):null;
   const attr=k.subreceta_id?`data-r="${k.subreceta_id}"`:`data-i="${k.insumo_id}"`, det=k.subreceta_id?"masa base: ver su receta":esc(precioTxt(mapI().get(k.insumo_id)));
-  return `<button type="button" class="rfila" ${attr}><span><b>${nom}</b> · ${cantIng(k.cantidad,u)}<small>${det}</small></span><b class="cuesta">${cst===null?(k.subreceta_id?"sin costo":"sin precio"):clp(cst)}</b></button>`;
+  return `<button type="button" class="rfila" ${attr}><span><b>${nom}</b> · ${cantIng(k.cantidad,u)}${pc!==null?` · ${pctCorto(pc)}`:""}<small>${det}</small></span><b class="cuesta">${cst===null?(k.subreceta_id?"sin costo":"sin precio"):clp(cst)}</b></button>`;
 }
 
 // ---------- recetario: cambiar ingredientes y cantidades ----------
@@ -1481,7 +1510,8 @@ function empezarEdicion(r){
 function vistaEditar(){
   const ed=RC.ed, r=mapR().get(ed.id);
   $("#main").innerHTML = `<button type="button" class="volver" id="rvv">${ICO_VOLVER}Volver sin guardar</button>
-  <form class="card" id="fed" novalidate><h2>Cambiar: ${esc(r.nombre)}</h2><p class="sub">Cantidades para la receta completa. El costo se calcula solo con el precio de cada ingrediente.</p>
+  <form class="card" id="fed" novalidate><h2>Cambiar: ${esc(r.nombre)}</h2><p class="sub">Cada ingrediente va en gramos o en % de la base. Si cambias uno, el otro se ajusta solo. El costo sale del precio de cada ingrediente.</p>
+  <p class="base100" id="ebase"></p>
   <div id="eds"></div>
   <label for="ea">Agregar ingrediente</label>
   <div id="eab"><input id="ea" type="search" placeholder="Busca un ingrediente o una masa base" autocomplete="off" enterkeyhint="search" aria-controls="eal" aria-expanded="false">
@@ -1493,24 +1523,43 @@ function vistaEditar(){
   <div class="fijo"><p class="total" id="eav" aria-live="polite"></p><button class="btn" id="go" type="submit">Guardar cambios</button></div></form>`;
   $("#er").value=ed.rend; $("#emm").value=ed.merma;
   const antes=cifras(r);
-  const filasHTML=()=>{ $("#eds").innerHTML = ed.filas.length ? ed.filas.map(f=>{ const u=unidadComp(f), nom=esc(nombreComp(f));
-      return `<div class="ing" data-k="${f.k}"><b>${nom}</b><small>${f.subreceta_id?"masa base":esc(precioTxt(mapI().get(f.insumo_id)))}</small>
-      <div class="ingq"><div class="conu"><input type="number" inputmode="decimal" min="0" step="any" enterkeyhint="done" value="${esc(f.cantidad)}" aria-label="Cantidad de ${nom}, en ${u==="unidad"?"unidades":u}"><span>${unidadCorta(u)}</span></div>
-      <button type="button" class="quitar" aria-label="Quitar ${nom}">Quitar</button></div></div>`; }).join("")
+  // Cada fila: gramos y % de la base, enlazados. Los gramos son lo que se guarda; el % se calcula. Las filas
+  // que son la base muestran su parte del 100 % y no se editan en %; las que van por unidad no llevan %.
+  const filasHTML=()=>{ const b=basePan(ed.filas);
+    $("#eds").innerHTML = ed.filas.length ? ed.filas.map(f=>{ const u=unidadComp(f), nom=esc(nombreComp(f)), unom=u==="unidad"?"unidades":u==="ml"?"mililitros":"gramos";
+      const pc = b.es.has(f) ? `<p class="pbase" data-base>Base</p>`
+        : !conPct(f) ? `<p class="pbase">Va por unidad</p>`
+        : `<div class="conu"><input class="epc" type="number" inputmode="decimal" min="0" step="any" enterkeyhint="done" aria-label="${nom}, en % de la base"><span>%</span></div>`;
+      return `<div class="ing" data-k="${f.k}"><div class="ingt"><span><b>${nom}</b><small>${f.subreceta_id?"masa base":esc(precioTxt(mapI().get(f.insumo_id)))}</small></span>
+      <button type="button" class="quitar" aria-label="Quitar ${nom}">Quitar</button></div>
+      <div class="ingq"><div class="conu"><input class="eg" type="number" inputmode="decimal" min="0" step="any" enterkeyhint="done" value="${esc(f.cantidad)}" aria-label="${nom}, en ${unom}"><span>${unidadCorta(u)}</span></div>${pc}</div></div>`; }).join("")
       : `<p class="sub">La receta quedó sin ingredientes. Agrega al menos uno para poder guardar.</p>`;
-    $("#eds").querySelectorAll(".ing").forEach(el=>{ const f=ed.filas.find(x=>x.k===Number(el.dataset.k)), inp=el.querySelector("input");
+    $("#eds").querySelectorAll(".ing").forEach(el=>{ const f=ed.filas.find(x=>x.k===Number(el.dataset.k)), inp=el.querySelector(".eg"), pin=el.querySelector(".epc");
       inp.oninput=()=>{ f.cantidad=inp.value; inp.removeAttribute("aria-invalid"); sincronizar(); };
       inp.onfocus=()=>inp.select();
+      if(pin){ pin.oninput=()=>{ const bb=basePan(ed.filas), p=parseFloat(String(pin.value).replace(",","."));
+          if(!(bb.g>0)) return;
+          f.cantidad = p>=0 ? String(Math.round(p*bb.g/100*10)/10) : "";
+          inp.value=f.cantidad; inp.removeAttribute("aria-invalid"); sincronizar(); };
+        pin.onfocus=()=>pin.select(); }
       el.querySelector(".quitar").onclick=()=>{ const pos=ed.filas.indexOf(f); ed.filas.splice(pos,1); filasHTML(); sincronizar();
         toast(`Quitaste ${nombreComp(f)}`, { txt:"Deshacer", ms:PLAZO_DESHACER, fn:()=>{ if(RC.ed!==ed) return; ed.filas.splice(pos,0,f); filasHTML(); sincronizar(); toast("Listo: volvió a la receta."); } }); }; }); };
-  const sincronizar=()=>{ const suma=sumaCant(ed.filas);
+  // Pone al día los % (menos el que se está escribiendo), la línea de la base y las cifras de abajo.
+  const pintarPct=()=>{ const b=basePan(ed.filas);
+    $("#ebase").innerHTML=baseTxt(b);
+    $("#eds").querySelectorAll(".ing").forEach(el=>{ const f=ed.filas.find(x=>x.k===Number(el.dataset.k)); if(!f) return;
+      const pin=el.querySelector(".epc"), pb=el.querySelector("[data-base]"), p=pctDe(f,b);
+      if(pb) pb.textContent = b.es.size>1 ? `Base · ${p!==null?pctCorto(p):"—"}` : "Base · 100 %";
+      if(pin){ pin.disabled=!(b.g>0); if(pin!==document.activeElement) pin.value = p!==null && String(f.cantidad).trim()!=="" ? String(Math.round(p*10)/10) : ""; } });
+    return b; };
+  const sincronizar=()=>{ const suma=sumaCant(ed.filas), b=pintarPct(), totPct=ed.filas.reduce((a,f)=>a+(pctDe(f,b)||0),0);
     if(ed.auto){ ed.rend=String(Math.round(suma*1000)/1000); $("#er").value=ed.rend; }
     $("#erh").innerHTML = ed.auto ? `Se ajusta sola: es la suma de las cantidades (${gramosTxt(suma)}).`
       : `Lo que pesa la masa al final. La suma de las cantidades da ${gramosTxt(suma)}. <button type="button" class="link" id="eru">Usar la suma</button>`;
     if($("#eru")) $("#eru").onclick=()=>{ ed.auto=true; sincronizar(); };
     const c=cifras(r, ed.filas, ed.rend, (parseFloat(ed.merma)||0)/100);
     $("#eav").innerHTML = !ed.filas.length ? "" : !c.ok ? `<small>${c.faltan.length?`Falta el precio de: ${esc(c.faltan.join(", "))}.`:"Falta lo que rinde la receta."} Igual se puede guardar.</small>`
-      : `Costo bruto: <b>${clp(c.bruto)}</b> · receta ${clp(c.costo)}<small>${antes.ok?`Antes: costo bruto ${clp(antes.bruto)}. `:""}${c.harina>0?`Con ${kgTxt(c.harina)} de harina.`:""}</small>`; };
+      : `Costo bruto: <b>${clp(c.bruto)}</b> · receta ${clp(c.costo)}<small>Masa total: ${kgTxt(ed.filas.filter(conPct).reduce((x,f)=>x+(Number(f.cantidad)||0),0))}${b.g>0?` · fórmula ${pctCorto(totPct)}`:""}.</small><small>${antes.ok?`Antes: costo bruto ${clp(antes.bruto)}. `:""}${c.harina>0?`Con ${kgTxt(c.harina)} de harina.`:""}</small>`; };
   $("#er").oninput=()=>{ ed.rend=$("#er").value; ed.auto=false; sincronizar(); };
   $("#emm").oninput=()=>{ ed.merma=$("#emm").value; sincronizar(); };
   [$("#er"),$("#emm")].forEach(x=>x.onfocus=()=>x.select());
@@ -1525,19 +1574,22 @@ function vistaEditar(){
     $("#eal").querySelectorAll("button").forEach(b=>b.onclick=()=>agregar(fs[b.dataset.n])); };
   const agregar=o=>{ if(!o) return; const f={ k:++llaveIng, insumo_id:o.insumo_id||null, subreceta_id:o.subreceta_id||null, cantidad:"" };
     ed.filas.push(f); $("#ea").value=""; abrir(false); filtrar(); filasHTML(); sincronizar();
-    const inp=$(`#eds .ing[data-k="${f.k}"] input`); inp.focus(); inp.scrollIntoView({ block:"center" }); };
+    // Si hay base, se escribe directo en %; si no, en gramos.
+    const el=$(`#eds .ing[data-k="${f.k}"]`), pin=el.querySelector(".epc"), inp=pin&&!pin.disabled?pin:el.querySelector(".eg");
+    inp.focus(); inp.scrollIntoView({ block:"center" }); };
   $("#ea").onfocus=$("#ea").onclick=()=>abrir(true);
   $("#ea").oninput=()=>{ abrir(true); filtrar(); };
   $("#ea").onkeydown=e=>{ if(e.key==="Escape") abrir(false); if(e.key==="Enter"){ e.preventDefault(); if(fs.length) agregar(fs[0]); } };
   const fuera=e=>{ const eab=$("#eab"); if(!eab){ ["pointerdown","focusin"].forEach(ev=>document.removeEventListener(ev,fuera)); return; } if(!eab.contains(e.target)) abrir(false); };
   ["pointerdown","focusin"].forEach(ev=>document.addEventListener(ev,fuera));
   filtrar(); filasHTML(); sincronizar();
+  if(RC.focoAgregar){ RC.focoAgregar=false; $("#ea").scrollIntoView({ block:"center" }); $("#ea").focus(); }
   $("#rvv").onclick=()=>{ const guardado=RC.ed; irRC({ vista:"receta", ed:null });
     toast("No se guardaron los cambios.", { txt:"Volver a ellos", ms:PLAZO_DESHACER, fn:()=>{ if(S.tab==="recetario") irRC({ vista:"editar", ed:guardado }); } }); };
   $("#fed").onsubmit=async e=>{ e.preventDefault();
     if(!ed.filas.length) return toast("La receta necesita al menos un ingrediente.");
     const mala=ed.filas.find(f=>!(parseFloat(f.cantidad)>0));
-    if(mala){ const inp=$(`#eds .ing[data-k="${mala.k}"] input`); inp.setAttribute("aria-invalid","true"); inp.focus(); return toast(`Falta la cantidad de ${nombreComp(mala)}.`); }
+    if(mala){ const inp=$(`#eds .ing[data-k="${mala.k}"] .eg`); inp.setAttribute("aria-invalid","true"); inp.focus(); return toast(`Falta la cantidad de ${nombreComp(mala)}.`); }
     const rend=parseFloat(ed.rend), m=parseFloat(ed.merma);
     if(!(rend>0)){ $("#er").focus(); return toast("Falta lo que rinde: los gramos de masa que salen."); }
     if(!(m>=0 && m<100)){ $("#emm").focus(); return toast("La merma va de 0 a 99 %."); }
