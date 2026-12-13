@@ -111,6 +111,25 @@ body.escribiendo .fijo{bottom:0}
 .kpi{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .kpi div{background:var(--c2);border-radius:12px;padding:12px}
 .kpi b{display:block;font-size:24px;line-height:1.25;font-variant-numeric:tabular-nums}.kpi span{font-size:16px;color:var(--g)}
+/* Resumen: barras */
+.pagos.tres{grid-template-columns:repeat(3,1fr)}
+.pagos.per span{min-height:48px}
+.bd,.bpr{display:block;width:100%;border-top:1px solid var(--b)}
+.bd:first-of-type{border-top:0}
+.bd summary,.bpr{display:grid;grid-template-columns:minmax(84px,34%) 1fr auto;grid-template-areas:"l b v" "l b s";align-items:center;column-gap:10px;padding:10px 0;min-height:56px;cursor:pointer;list-style:none;font-variant-numeric:tabular-nums;text-align:left;background:none;border-left:0;border-right:0;border-bottom:0;color:var(--tx);font:inherit}
+.bd summary::-webkit-details-marker{display:none}
+.bl{grid-area:l;font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.bt{grid-area:b;height:18px;border-radius:9px;background:var(--c2);overflow:hidden}
+.bt i{display:block;height:100%;border-radius:9px;background:var(--c)}
+.bt.produccion i{background:var(--oro)}.bt.mermas i{background:var(--mal)}
+.bd summary b,.bpr b{grid-area:v;text-align:right;font-size:16px}
+.bd summary small,.bpr small{grid-area:s;text-align:right;font-size:14px;color:var(--g)}
+.bd[open] summary .bl{color:var(--c)}
+.bp{list-style:none;margin:0 0 10px;padding:8px 12px;border-radius:10px;background:var(--c2)}
+.bp li{display:grid;grid-template-columns:1fr auto;column-gap:10px;padding:6px 0;font-variant-numeric:tabular-nums}
+.bp li span{overflow-wrap:anywhere}.bp li small{grid-column:2;text-align:right;color:var(--g);font-size:14px}
+.bpr:disabled{cursor:default;opacity:1}
+#rsout h3,#rsgen h3{margin:12px 0 8px;font-size:16px}
 .msg{padding:12px 14px;border-radius:10px;margin:12px 0;font-size:16px}
 .msg.err{background:#fbe9e7;color:var(--mal)}.msg.ok{background:#e6f4ea;color:var(--ok)}
 #toast{position:fixed;left:50%;bottom:calc(var(--nav) + 16px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);text-align:center;background:var(--tx);color:#fff;font-size:18px;padding:12px 20px;border-radius:999px;opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s;pointer-events:none;z-index:9;text-wrap:pretty}
@@ -1277,18 +1296,139 @@ async function guardarBoleta(){
   compras(); window.scrollTo(0,0);
 }
 // ---------- resumen ----------
+// Ventas, Producción y Merma de un periodo: totales, barras por día (o por semana o mes si el periodo es
+// largo) y por producto. Se puede mirar un solo producto. Lee las filas del periodo y suma aquí mismo.
+// Gastos/costos queda para después (va por insumos comprados, no por productos).
+const RS = { sec:"ventas", per:"7", desde:"", hasta:"", prod:"", medida:{}, cache:new Map(), nombres:null, n:0 };
+const SECC = {
+  ventas:     { tit:"Ventas",     tabla:"ventas",     cols:"fecha,producto_id,cantidad,total",                      din:"total",       verbo:"vendido",   dinTxt:"Vendido",          medida:"dinero" },
+  produccion: { tit:"Producción", tabla:"produccion", cols:"fecha,producto_id,cantidad,costo_total",                din:"costo_total", verbo:"producido", dinTxt:"Costo de materia prima", medida:"cantidad" },
+  mermas:     { tit:"Merma",      tabla:"mermas",     cols:"fecha,producto_id,producto_texto,cantidad,costo_total", din:"costo_total", verbo:"perdido",   dinTxt:"Pérdida aprox.",   medida:"cantidad" } };
+const PERIODOS = [["hoy","Hoy"],["ayer","Ayer"],["5","Últimos 5 días"],["7","Últimos 7 días"],["semana","Esta semana"],["mes","Este mes"],["anio","Este año"],["otro","Elegir fechas"]];
+const isoD = x => x.toLocaleDateString("sv");
+const fechaD = t => { const [a,m,d]=t.split("-").map(Number); return new Date(a,m-1,d); };
+const masDias = (t,n) => { const x=fechaD(t); x.setDate(x.getDate()+n); return isoD(x); };
+function rangoRS(){ const h=hoy(), d=new Date();
+  switch(RS.per){
+    case "hoy": return [h,h];
+    case "ayer": return [masDias(h,-1),masDias(h,-1)];
+    case "5": return [masDias(h,-4),h];
+    case "7": return [masDias(h,-6),h];
+    case "semana": return [masDias(h,-((d.getDay()+6)%7)),h];
+    case "mes": return [isoD(new Date(d.getFullYear(),d.getMonth(),1)),h];
+    case "anio": return [`${d.getFullYear()}-01-01`,h];
+    default: { const a=RS.desde||masDias(h,-6), b=RS.hasta||h; return a<=b?[a,b]:[b,a]; } } }
+const diasEntre = (a,b) => Math.round((fechaD(b)-fechaD(a))/864e5)+1;
+const diaTxt = t => fechaD(t).toLocaleDateString("es-CL",{ weekday:"short", day:"numeric", month:"short" }).replace(/\./g,"");
+const diaLargo = t => t===hoy() ? "Hoy" : t===masDias(hoy(),-1) ? "Ayer" : t===masDias(hoy(),-2) ? "Antier" : diaTxt(t);
+// Lee todas las filas del periodo, de a 1000.
+async function filasRS(sec,a,b){
+  const k=`${sec}|${a}|${b}`; if(RS.cache.has(k)) return RS.cache.get(k);
+  const c=SECC[sec], todo=[];
+  for(let n=0;n<50;n++){
+    const { data, error } = await sb.from(c.tabla).select(c.cols).gte("fecha",a).lte("fecha",b).order("fecha").range(n*1000,n*1000+999);
+    if(error) throw error; todo.push(...(data||[])); if(!data || data.length<1000) break; }
+  RS.cache.set(k,todo); return todo; }
+async function nombresRS(){
+  if(!RS.nombres){ const { data } = await sb.from("productos").select("id,nombre,unidad_venta");
+    RS.nombres=new Map((data||S.productos).map(p=>[p.id,p])); S.productos.forEach(p=>{ if(!RS.nombres.has(p.id)) RS.nombres.set(p.id,p); }); }
+  return RS.nombres; }
+// Suma por producto: unidades, gramos y dinero.
+function sumar(filas, din, N){
+  const t={ u:0, g:0, din:0, n:filas.length, sinDin:0 }, prod=new Map();
+  for(const f of filas){ const p=N.get(f.producto_id), id=f.producto_id||"t:"+(f.producto_texto||""), q=Number(f.cantidad)||0, enG=p?.unidad_venta==="g";
+    const v=f[din]; const dv=v==null||!isFinite(Number(v)) ? null : Number(v);
+    if(enG) t.g+=q; else t.u+=q; if(dv===null) t.sinDin++; else t.din+=dv;
+    if(!prod.has(id)) prod.set(id,{ id, nombre:p?.nombre||f.producto_texto||"Producto que ya no está", unidad:enG?"g":"unidad", q:0, din:0, sinDin:0 });
+    const x=prod.get(id); x.q+=q; x.din+=dv||0; if(dv===null) x.sinDin++; }
+  return { t, prod:[...prod.values()] }; }
+const cantResumen = t => [t.u||!t.g?cantTxt(t.u,"unidad"):"", t.g?cantTxt(t.g,"g"):""].filter(Boolean).join(" y ");
+// Grupos para las barras: por día hasta 31 días; por semana (desde el lunes) hasta 120; si no, por mes.
+function grupos(a,b){ const n=diasEntre(a,b);
+  if(n<=31){ const g=[]; for(let t=b;t>=a;t=masDias(t,-1)) g.push({ k:t, desde:t, hasta:t, txt:diaLargo(t), dia:true }); return g; }
+  if(n<=120){ const g=[]; let t=b; while(t>=a){ const lun=masDias(t,-((fechaD(t).getDay()+6)%7)), ini=lun<a?a:lun;
+      g.push({ k:ini, desde:ini, hasta:t, txt:`Semana del ${diaTxt(ini).replace(/^\S+ /,"")}` }); t=masDias(ini,-1); } return g; }
+  const g=[]; let t=b; while(t>=a){ const d=fechaD(t), ini0=isoD(new Date(d.getFullYear(),d.getMonth(),1)), ini=ini0<a?a:ini0;
+    g.push({ k:ini, desde:ini, hasta:t, txt:d.toLocaleDateString("es-CL",{ month:"long", year:"numeric" }) }); t=masDias(ini,-1); } return g; }
+const dinP = p => p.sinDin && !p.din ? "sin costo" : clp(p.din);
+const barraRS = (pct,cls) => `<span class="bt${cls?" "+cls:""}" aria-hidden="true"><i style="width:${Math.max(pct>0?2:0,Math.min(100,pct)).toFixed(1)}%"></i></span>`;
 async function resumen(){
-  const d=new Date(), iso=x=>x.toLocaleDateString("sv");
-  const mes=iso(new Date(d.getFullYear(),d.getMonth(),1)), fin=iso(new Date(d.getFullYear(),d.getMonth()+1,0));
-  $("#main").innerHTML = `<div class="card"><h2>Hoy</h2><div class="kpi" id="k1"></div></div><div class="card"><h2>Este mes</h2><div class="kpi" id="k2"></div></div>
-  <div class="card"><h2>Exportar a Excel</h2><p class="sub">Descarga el mes en curso (se abre en Excel)</p><div class="row"><button class="btn" data-x="ventas">Ventas</button><button class="btn" data-x="produccion">Producción</button></div><div class="row"><button class="btn" data-x="mermas">Mermas</button><button class="btn" data-x="compras">Compras / Gastos</button></div></div>`;
+  const per=PERIODOS.map(([v,t])=>`<label><input type="radio" name="rsper" value="${v}"${RS.per===v?" checked":""}><span>${t}</span></label>`).join("");
+  $("#main").innerHTML = `<div class="card"><h2>Resumen</h2>
+  <fieldset class="pagos modo tres"><legend class="vh">Qué ver</legend>${Object.entries(SECC).map(([k,c])=>`<label><input type="radio" name="rssec" value="${k}"${RS.sec===k?" checked":""}><span>${c.tit}</span></label>`).join("")}</fieldset>
+  <fieldset class="pagos per"><legend>Periodo</legend>${per}</fieldset>
+  <div class="row" id="rsfe"${RS.per==="otro"?"":" hidden"}><div><label for="rsde">Desde</label><input type="date" id="rsde"></div><div><label for="rsha">Hasta</label><input type="date" id="rsha"></div></div>
+  <label for="rsp">Producto</label><select id="rsp"><option value="">Todos los productos</option></select>
+  <fieldset class="pagos modo"><legend class="vh">Medir las barras en</legend><label><input type="radio" name="rsm" value="dinero"><span>En dinero</span></label><label><input type="radio" name="rsm" value="cantidad"><span>En cantidad</span></label></fieldset>
+  </div><div id="rsout" aria-live="polite"><p class="sub">Cargando…</p></div>
+  <details class="card opc"><summary><b>Descargar a Excel</b>${ICO.abajo}</summary><p class="sub">Descarga el periodo elegido.</p><div class="row"><button class="btn sec" data-x="ventas">Ventas</button><button class="btn sec" data-x="produccion">Producción</button></div><div class="row"><button class="btn sec" data-x="mermas">Mermas</button><button class="btn sec" data-x="compras">Compras / Gastos</button></div></details>
+  <details class="card opc" id="rsgen"><summary><b>Hoy y este mes, todo junto</b>${ICO.abajo}</summary><h3>Hoy</h3><div class="kpi" id="k1"></div><h3>Este mes</h3><div class="kpi" id="k2"></div></details>`;
+  const [a0,b0]=rangoRS(); $("#rsde").value=RS.desde||a0; $("#rsha").value=RS.hasta||b0; $("#rsde").max=$("#rsha").max=hoy();
+  document.querySelectorAll("input[name=rssec]").forEach(x=>x.onchange=()=>{ RS.sec=x.value; pintarRS(); });
+  document.querySelectorAll("input[name=rsper]").forEach(x=>x.onchange=()=>{ RS.per=x.value; $("#rsfe").hidden=RS.per!=="otro";
+    if(RS.per==="otro"){ RS.desde=$("#rsde").value; RS.hasta=$("#rsha").value; } pintarRS(); });
+  [$("#rsde"),$("#rsha")].forEach(x=>x.onchange=()=>{ if(!x.value) return; RS.desde=$("#rsde").value; RS.hasta=$("#rsha").value; pintarRS(); });
+  $("#rsp").onchange=()=>{ RS.prod=$("#rsp").value; pintarRS(); };
+  document.querySelectorAll("input[name=rsm]").forEach(x=>x.onchange=()=>{ RS.medida[RS.sec]=x.value; pintarRS(); });
+  document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>{ const [a,b2]=rangoRS(); exportar(b.dataset.x,a,b2); });
+  $("#rsgen").ontoggle=()=>{ if($("#rsgen").open && !$("#k1").innerHTML) generalRS(); };
+  pintarRS();
+}
+async function generalRS(){
+  const d=new Date(), mes=isoD(new Date(d.getFullYear(),d.getMonth(),1)), fin=isoD(new Date(d.getFullYear(),d.getMonth()+1,0));
   const [h,m] = await Promise.all([ sb.rpc("resumen_periodo",{p_desde:hoy(),p_hasta:hoy()}), sb.rpc("resumen_periodo",{p_desde:mes,p_hasta:fin}) ]);
   const kp=(a,b)=>`<div><b>${a}</b><span>${b}</span></div>`;
   const fill=(id,r)=>{ if(!r){ $(id).innerHTML=`<div class="msg err">Sin datos</div>`; return; }
     const mg=r.ventas>0?Math.round((r.ventas-r.costo_ventas)/r.ventas*100):0;
     $(id).innerHTML = kp(clp(r.ventas),`Ventas (${r.ventas_n})`)+kp(mg+"%","Margen bruto s/costo")+kp(clp(r.produccion_costo),"Costo producción")+kp(clp(r.merma_costo),"Merma (costo)")+kp(clp(r.compras_mp),"Compras materia prima")+kp(clp(r.gastos_gen),"Gastos generales"); };
-  fill("#k1",h.data); fill("#k2",m.data);
-  document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>exportar(b.dataset.x,mes,fin));
+  fill("#k1",h.data); fill("#k2",m.data); }
+async function pintarRS(){
+  const yo=++RS.n, c=SECC[RS.sec], [a,b]=rangoRS(), out=$("#rsout"); if(!out) return;
+  const med=RS.medida[RS.sec]||c.medida; document.querySelectorAll("input[name=rsm]").forEach(x=>x.checked=x.value===med);
+  if(!RS.cache.has(`${RS.sec}|${a}|${b}`)) out.innerHTML=`<p class="sub card">Cargando…</p>`;
+  let filas, N;
+  try{ [filas,N]=await Promise.all([filasRS(RS.sec,a,b), nombresRS()]); }
+  catch(e){ if(yo===RS.n) out.innerHTML=`<div class="msg err">No se pudo leer ${c.tit.toLowerCase()}: ${esc(motivo(e))}. Revisa la señal y vuelve a elegir el periodo.</div>`; return; }
+  if(yo!==RS.n || !$("#rsout")) return;
+  // Lista de productos: los que tienen datos en el periodo, más el elegido aunque no tenga.
+  const todos=sumar(filas,c.din,N);
+  const ops=todos.prod.filter(p=>!p.id.startsWith("t:")).sort((x,y)=>x.nombre.localeCompare(y.nombre,"es"));
+  if(RS.prod && !ops.some(p=>p.id===RS.prod)) { const p=N.get(RS.prod); if(p) ops.unshift({ id:p.id, nombre:p.nombre }); }
+  $("#rsp").innerHTML=`<option value="">Todos los productos</option>`+ops.map(p=>`<option value="${esc(p.id)}"${p.id===RS.prod?" selected":""}>${esc(p.nombre)}</option>`).join("");
+  const fs = RS.prod ? filas.filter(f=>f.producto_id===RS.prod) : filas;
+  const { t, prod } = sumar(fs,c.din,N), unoP=RS.prod?N.get(RS.prod):null;
+  const perTxt = a===b ? diaLargo(a).toLowerCase().replace(/^(\D{3}) /,"el $1 ") : `del ${diaTxt(a)} al ${diaTxt(b)}`;
+  const nd=diasEntre(a,b), quien=unoP?esc(unoP.nombre):"Todos los productos";
+  const cantKey = unoP?.unidad_venta==="g" ? "g" : "u";
+  const valor = x => med==="dinero" ? x.din : (unoP ? x.q : x.u);
+  const valTxt = x => med==="dinero" ? clp(x.din) : unoP ? cantTxt(x.q,unoP.unidad_venta==="g"?"g":"unidad") : cantTxt(x.u,"unidad");
+  const subTxt = x => med==="dinero" ? (unoP?cantTxt(x.q,unoP.unidad_venta==="g"?"g":"unidad"):cantResumen(x)) : clp(x.din);
+  if(!fs.length){ out.innerHTML=`<div class="card"><h2>${c.tit}: ${quien}</h2><p class="sub">No hay nada registrado ${perTxt}.</p></div>`; return; }
+  // Totales
+  const kp=(v,txt)=>`<div><b>${v}</b><span>${txt}</span></div>`;
+  const totU = unoP ? cantTxt(t.u+t.g, cantKey==="g"?"g":"unidad") : cantResumen(t);
+  let html=`<div class="card"><h2>${c.tit}: ${quien}</h2><p class="sub">${perTxt[0].toUpperCase()+perTxt.slice(1)}${nd>1?` · ${nd} días`:""}</p><div class="kpi">
+    ${(()=>{ const kd=kp(clp(t.din), c.dinTxt+(t.sinDin?` (sin contar ${t.sinDin} sin costo)`:"")), kc=kp(totU, `${c.verbo[0].toUpperCase()+c.verbo.slice(1)} en total`); return c.medida==="dinero"?kd+kc:kc+kd; })()}
+    ${nd>1?kp(med==="dinero"?clp(t.din/nd):(unoP?cantTxt(Math.round((t.u+t.g)/nd*10)/10,cantKey==="g"?"g":"unidad"):cantTxt(Math.round(t.u/nd*10)/10,"unidad")),"Promedio por día"):""}
+    ${kp(String(t.n), t.n===1?"registro":"registros")}</div>${med==="cantidad"&&!unoP&&t.g?`<p class="ayuda">Las barras cuentan unidades. Lo que se vende por peso (${cantTxt(t.g,"g")}) va aparte.</p>`:""}</div>`;
+  // Por día / semana / mes
+  const gs=grupos(a,b).map(g=>{ const f2=fs.filter(f=>f.fecha>=g.desde&&f.fecha<=g.hasta); const r=sumar(f2,c.din,N); return { ...g, t:{ ...r.t, q:r.t.u+r.t.g }, prod:r.prod }; });
+  const maxG=Math.max(...gs.map(g=>valor(g.t)),0)||1;
+  const porTxt = gs[0]?.dia ? "Por día" : gs[0]?.txt.startsWith("Semana") ? "Por semana" : "Por mes";
+  if(gs.length>1) html+=`<div class="card"><h2>${porTxt}</h2><p class="sub">Toca ${gs[0]?.dia?"un día":"una fila"} para ver sus productos.</p>${gs.map(g=>{
+    const lista=g.prod.sort((x,y)=>(med==="dinero"?y.din-x.din:y.q-x.q)).map(p=>`<li><span>${esc(p.nombre)}</span><b>${cantTxt(p.q,p.unidad)}</b><small>${dinP(p)}</small></li>`).join("");
+    return `<details class="bd"><summary><span class="bl">${esc(g.txt)}</span>${barraRS(valor(g.t)/maxG*100,RS.sec)}<b>${g.t.n?valTxt(g.t):"—"}</b>${g.t.n?`<small>${subTxt(g.t)}</small>`:`<small>Sin registros</small>`}</summary>${lista?`<ul class="bp">${lista}</ul>`:""}</details>`; }).join("")}</div>`;
+  // Por producto
+  if(!unoP){ const ps=prod.sort((x,y)=>(med==="dinero"?y.din-x.din:(x.unidad==="g")-(y.unidad==="g")||y.q-x.q));
+    const maxP=Math.max(...ps.map(p=>med==="dinero"?p.din:(p.unidad==="g"?0:p.q)),0)||1, verTodos=RS.verTodos||ps.length<=12;
+    html+=`<div class="card"><h2>Por producto</h2><p class="sub">Toca un producto para ver solo ese.</p>${(verTodos?ps:ps.slice(0,10)).map(p=>{ const v=med==="dinero"?p.din:(p.unidad==="g"?0:p.q);
+      return `<button type="button" class="bpr" data-id="${esc(p.id)}"${p.id.startsWith("t:")?" disabled":""}><span class="bl">${esc(p.nombre)}</span>${barraRS(v/maxP*100,RS.sec)}<b>${med==="dinero"?dinP(p):cantTxt(p.q,p.unidad)}</b><small>${med==="dinero"?cantTxt(p.q,p.unidad):dinP(p)}</small></button>`; }).join("")}
+      ${verTodos?"":`<button type="button" class="btn sec" id="rsvt">Ver los ${ps.length} productos</button>`}</div>`; }
+  else html+=`<button type="button" class="btn sec" id="rstodos">Ver todos los productos</button>`;
+  out.innerHTML=html;
+  out.querySelectorAll(".bpr").forEach(x=>x.onclick=()=>{ RS.prod=x.dataset.id; RS.verTodos=false; pintarRS(); $("#rsout").scrollIntoView({ block:"start" }); });
+  if($("#rsvt")) $("#rsvt").onclick=()=>{ RS.verTodos=true; pintarRS(); };
+  if($("#rstodos")) $("#rstodos").onclick=()=>{ RS.prod=""; pintarRS(); };
 }
 // ---------- recetario (en «Más») ----------
 // Las recetas con sus ingredientes y lo que cuestan hoy. El precio de cada ingrediente sale de cómo se
