@@ -147,6 +147,28 @@ body.escribiendo .fijo{bottom:0}
 .pe-hero[open] .pe-ver{display:none}
 .pe-hero .bp{background:#fff;margin-top:12px}
 .bt.pe-ok i{background:var(--ok)}.bt.pe-falta i{background:var(--oro)}
+.pe-cal{margin-top:16px}
+.pe-mes{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.pe-mes b{font-size:18px}
+.pe-nav{min-width:48px;min-height:48px;border:1px solid var(--b);border-radius:12px;background:#fff;color:var(--c);font-size:24px;line-height:1}
+.pe-nav:disabled{opacity:.35}
+.pe-sem,.pe-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.pe-sem span{text-align:center;font-size:14px;font-weight:600;color:var(--g);padding:2px 0}
+.pe-c{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;aspect-ratio:1/1;min-height:44px;border:1px solid transparent;border-radius:10px;background:var(--c2);color:var(--tx);font:inherit;padding:0;font-variant-numeric:tabular-nums}
+.pe-c b{font-size:15px;line-height:1.1}.pe-c small{font-size:11px;font-weight:600;line-height:1.1;opacity:.95}
+.pe-c.vacia{background:none}
+.pe-c.futuro{background:none;color:var(--g);opacity:.5}
+.pe-c.sin{background:#fff;border-color:var(--b)}
+.pe-pt{width:7px;height:7px;margin-top:3px;border-radius:50%;background:#fff;border:1px solid var(--g)}
+.pe-c.hoy{border:2px solid var(--tx)}
+.pe-c.sel{outline:3px solid var(--c);outline-offset:1px}
+.pe-ley{display:flex;flex-wrap:wrap;gap:6px 12px;margin:12px 0 4px;font-size:13px;color:var(--g)}
+.pe-ley span{display:flex;align-items:center;gap:4px}.pe-ley i{width:14px;height:14px;border-radius:4px;display:inline-block}
+.pe-ley i.pe-blanco{background:#fff;border:1px solid var(--g)}
+.pe-cuenta{margin:6px 0 0}
+.pe-cab{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+#pedia .pe-hero .bt{display:block;height:22px;background:#fff}
+#pedia .pe-dif{margin:8px 0 0}
 .bp li b{text-align:right}
 .pe-det{padding-bottom:6px}.pe-det .ayuda,.pe-hero .ayuda{margin:8px 0}
 .pe-sub summary,.bd .pe-sub summary{display:block;min-height:0;color:var(--c);font-weight:600;padding:8px 0;cursor:pointer;list-style:none}
@@ -1527,31 +1549,15 @@ function equilibrio(modo){
   document.querySelectorAll("input[name=peper]").forEach(x=>x.onchange=()=>{ PE.per[md]=x.value; pintarPE(); });
   pintarPE();
 }
-async function pintarPE(){
-  const yo=++PE.n, md=PE.modo, ps=periodosPE(PE.per[md]), a=ps[ps.length-1].desde, b=ps[0].hasta, hero=$("#pehero"), out=$("#peout"); if(!hero) return;
-  const cols = md==="produccion" ? "fecha,producto_id,cantidad,costo_total" : "fecha,producto_id,cantidad,total,costo_unitario";
-  let filas, ref=null;
-  try{ await datosPE();
-    [filas, ref] = await Promise.all([ filasPE(md,cols,a,b), md==="ventas" ? filasPE("ventas",cols,masDias(hoy(),-29),hoy()) : Promise.resolve(null) ]); }
-  catch(e){ if(yo===PE.n) hero.innerHTML=`<div class="msg err">No se pudo leer: ${esc(motivo(e))}. Revisa la señal y vuelve a elegir el periodo.</div>`; return; }
-  if(yo!==PE.n || !$("#pehero")) return;
-  const fd=fijoDia(), nada=md==="produccion"?"producción":"ventas";
-  const gs=ps.map(g=>({ ...g, ...sumarPE(filas.filter(f=>f.fecha>=g.desde&&f.fecha<=g.hasta),md) })).map(g=>({ ...g, need:fd*g.t.dias, pct:pctPE(g.t.margen,fd*g.t.dias) }));
-  // Detalle que se abre al tocar.
-  const detalle=g=>{ const k=g.t.margen>0?g.need/g.t.margen:null;
+// Detalle de un día o periodo, para abrir al tocar.
+function detallePE(g,md){ const nada=md==="produccion"?"producción":"ventas"; const k=g.t.margen>0?g.need/g.t.margen:null;
     const fila=(l,v)=>`<li><span>${l}</span><b>${v}</b></li>`;
     let h=`<ul class="bp">${fila(md==="produccion"?"Venta si se vende todo":"Vendido",clp(g.t.venta))}${fila("Materia prima",clp(g.t.costo))}${fila("Margen",clp(g.t.margen))}${fila(`Gastos fijos${g.dia?"":` (${g.t.dias} ${g.t.dias===1?"día":"días"} con ${nada})`}`,clp(g.need))}</ul>`;
     if(md==="produccion" && k && k>1) h+=`<p class="ayuda">Para cubrirlo, con la misma mezcla, había que producir ${k>=2?`${k.toLocaleString("es-CL",{maximumFractionDigits:1})} veces lo que se hizo`:`${Math.round((k-1)*100)}% más de cada producto`}.</p>`;
     if(g.t.sinPrecio) h+=`<p class="ayuda">${g.t.sinPrecio} ${g.t.sinPrecio===1?"registro":"registros"} sin precio de venta no se cuentan.</p>`;
     if(g.dia && g.prod.length) h+=`<details class="pe-sub"><summary>Ver productos (${g.prod.length})</summary><ul class="bp">${g.prod.map(x=>`<li><span>${esc(x.nombre)}</span><b>${cantTxt(x.q,x.unidad)}</b><small>${clp(x.venta)} · margen ${clp(x.venta-x.costo)}${md==="produccion"&&k&&k>1?` · para cubrir: ${cantTxt(Math.ceil(x.q*k),"unidad")}`:""}</small></li>`).join("")}</ul></details>`;
-    return h; };
-  // El periodo actual, grande.
-  const g0=gs[0];
-  hero.innerHTML = !g0.t.n ? `<div class="pe-hero"><span class="pe-tit">${esc(g0.txt)}</span><p class="sub">Todavía no hay ${nada} registrada.</p></div>`
-    : `<details class="pe-hero"><summary><span class="pe-tit">${esc(g0.txt)}</span><span class="pe-big ${g0.pct>=100?"ok":"falta"}">${g0.pct}%</span>${barraPE(g0.pct)}<span class="pe-dif">${difPE(g0.t.margen,g0.need)} para cubrir los gastos fijos</span><span class="pe-ver">Ver detalle</span></summary>${detalle(g0)}</details>`;
-  // Los anteriores, en lista.
-  const ant=gs.slice(1).filter(g=>g.t.n);
-  let html = ant.length ? `<div class="card"><h2>Anteriores</h2>${ant.map(g=>`<details class="bd"><summary><span class="bl">${esc(g.txt)}</span>${barraPE(g.pct)}<b>${g.pct}%</b><small>${difPE(g.t.margen,g.need).toLowerCase()}</small></summary><div class="pe-det">${detalle(g)}</div></details>`).join("")}</div>` : "";
+    return h; }
+function extrasPE(md,ref){ const fd=fijoDia(), nada=md==="produccion"?"producción":"ventas", kp=null; let html="";
   // Referencia (solo Ventas): cuánto de cada producto hay que vender al día, con la mezcla de los últimos 30 días.
   if(ref){ const r=sumarPE(ref,"ventas"), dr=r.t.dias;
     if(dr && r.t.venta>0 && r.t.margen>0){ const ratio=r.t.margen/r.t.venta, k=fd/(r.t.margen/dr);
@@ -1563,9 +1569,80 @@ async function pintarPE(){
     <p class="ayuda">${clp(fm)} al mes ÷ ${dias} días de trabajo. Un periodo cuenta solo los días con ${nada} registrada.</p>
     <label for="pedias">Días de trabajo al mes</label><input id="pedias" type="number" inputmode="numeric" min="1" max="31" step="1" value="${dias}">
     <ul class="bp">${PE.fijos.map(f=>`<li><span>${esc(f.concepto)}</span><b>${clp(f.monto_mensual)}</b></li>`).join("")}</ul></details>`;
+  return html; }
+function enlazarExtrasPE(){ const x=$("#pedias"); if(!x) return;
+  x.onchange=()=>{ const v=parseInt(x.value,10); if(!(v>=1&&v<=31)) return toast("Escribe un número de días entre 1 y 31.");
+    localStorage.setItem("pe_dias",String(v)); pintarPE().then(()=>{ const c=$("#pecfg"); if(c) c.open=true; }); }; }
+// Calendario del mes: cada día con el color de su % del punto de equilibrio; al tocarlo, su resumen.
+// Colores: 0 % rojo, 40 % naranja, 60 % amarillo, 95 % verde, de 100 % a 149 % verde intenso, 150 % o más azul.
+const PE_COL=[[0,[198,40,40]],[40,[239,108,0]],[60,[249,200,14]],[95,[102,187,106]],[100,[34,139,58]],[149.9,[12,96,38]],[150,[21,80,192]]];
+function colorPE(p){ p=Math.max(0,p); let i=0; while(i<PE_COL.length-1 && p>PE_COL[i+1][0]) i++;
+  if(i===PE_COL.length-1) return PE_COL[i][1];
+  const [a,ca]=PE_COL[i], [b,cb]=PE_COL[i+1], t=(p-a)/(b-a); return ca.map((x,k)=>Math.round(x+(cb[k]-x)*t)); }
+const rgbPE = c => `rgb(${c.join(",")})`;
+const tintaPE = c => (0.299*c[0]+0.587*c[1]+0.114*c[2]) > 160 ? "#2a2118" : "#fff";
+async function pintarCal(){
+  const yo=++PE.n, md=PE.modo, hero=$("#pehero"), out=$("#peout"); if(!hero) return;
+  const h=hoy(), d0=new Date(), off=PE.mesOff||0, ini=new Date(d0.getFullYear(), d0.getMonth()+off, 1), fin=new Date(ini.getFullYear(), ini.getMonth()+1, 0);
+  const a=isoD(ini), b0=isoD(fin), b=b0>h?h:b0;
+  const cols = md==="produccion" ? "fecha,producto_id,cantidad,costo_total" : "fecha,producto_id,cantidad,total,costo_unitario";
+  let filas, ref=null;
+  try{ await datosPE();
+    [filas, ref] = await Promise.all([ a<=h ? filasPE(md,cols,a,b) : Promise.resolve([]), md==="ventas" ? filasPE("ventas",cols,masDias(h,-29),h) : Promise.resolve(null) ]); }
+  catch(e){ if(yo===PE.n) hero.innerHTML=`<div class="msg err">No se pudo leer: ${esc(motivo(e))}. Revisa la señal y vuelve a intentar.</div>`; return; }
+  if(yo!==PE.n || !$("#pehero")) return;
+  const fd=fijoDia(), porDia=new Map();
+  for(const f of filas){ if(!porDia.has(f.fecha)) porDia.set(f.fecha,[]); porDia.get(f.fecha).push(f); }
+  const dias=new Map([...porDia.entries()].map(([t,fs])=>{ const r=sumarPE(fs,md); return [t,{ desde:t, hasta:t, dia:true, txt:diaLargo(t), ...r, need:fd, pct:pctPE(r.t.margen,fd) }]; }));
+  // Día elegido: el tocado, o el último con registros del mes, o hoy.
+  if(!PE.sel || PE.sel<a || PE.sel>b0) PE.sel = [...dias.keys()].sort().pop() || (h>=a&&h<=b0?h:a);
+  const celdas=[]; for(let i=0;i<(ini.getDay()+6)%7;i++) celdas.push(`<span class="pe-c vacia"></span>`);
+  for(let n=1;n<=fin.getDate();n++){ const t=isoD(new Date(ini.getFullYear(),ini.getMonth(),n)), g=dias.get(t), sel=t===PE.sel?" sel":"", hoyC=t===h?" hoy":"";
+    if(t>h){ celdas.push(`<span class="pe-c futuro${hoyC}"><b>${n}</b></span>`); continue; }
+    if(!g){ celdas.push(`<button type="button" class="pe-c sin${sel}${hoyC}" data-d="${t}" aria-label="${esc(diaTxt(t))}: sin registros"><b>${n}</b><i class="pe-pt" aria-hidden="true"></i></button>`); continue; }
+    const c=colorPE(g.pct);
+    celdas.push(`<button type="button" class="pe-c${sel}${hoyC}" data-d="${t}" style="background:${rgbPE(c)};color:${tintaPE(c)}" aria-label="${esc(diaTxt(t))}: ${g.pct}%"><b>${n}</b><small>${g.pct}%</small></button>`); }
+  const conDatos=[...dias.values()], ok=conDatos.filter(g=>g.pct>=100).length;
+  const nombreMes=mesTxt(ini), puedeSig=off<0;
+  hero.innerHTML=`<div class="pe-cal"><div class="pe-mes"><button type="button" class="pe-nav" id="peant" aria-label="Mes anterior">‹</button><b>${esc(nombreMes)}</b><button type="button" class="pe-nav" id="pesig" aria-label="Mes siguiente"${puedeSig?"":" disabled"}>›</button></div>
+    <div class="pe-sem" aria-hidden="true"><span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span></div>
+    <div class="pe-grid">${celdas.join("")}</div>
+    <div class="pe-ley" aria-hidden="true">${[0,40,60,100,150].map(p=>`<span><i style="background:${rgbPE(colorPE(p))}"></i>${p===150?"150 %+":p+" %"}</span>`).join("")}<span><i class="pe-blanco"></i>Sin registro</span></div>
+    <p class="sub pe-cuenta">${conDatos.length?`${ok} de ${conDatos.length} ${conDatos.length===1?"día":"días"} con ${md==="produccion"?"producción":"ventas"} llegaron al 100 %.`:`Sin ${md==="produccion"?"producción":"ventas"} registrada este mes.`}</p></div>
+    <div id="pedia" aria-live="polite"></div>`;
+  const pintarDia=()=>{ const t=PE.sel, g=dias.get(t), el=$("#pedia"); if(!el) return;
+    if(!g){ el.innerHTML=`<div class="pe-hero"><span class="pe-tit">${esc(diaLargo(t))}</span><p class="sub">${t>h?"Todavía no llega este día.":`Sin ${md==="produccion"?"producción":"ventas"} registrada.`}</p></div>`; return; }
+    const c=colorPE(g.pct);
+    el.innerHTML=`<div class="pe-hero"><div class="pe-cab"><span class="pe-tit">${esc(diaLargo(t))}</span><span class="pe-big" style="color:${g.pct>=60&&g.pct<95?"#8a6d00":rgbPE(c)}">${g.pct}%</span></div>${barraPE(g.pct)}<p class="pe-dif">${difPE(g.t.margen,g.need)} para cubrir los gastos fijos${md==="produccion"?", si se vende todo lo producido":""}.</p>${detallePE(g,md)}</div>`; };
+  pintarDia();
+  hero.querySelectorAll(".pe-c[data-d]").forEach(x=>x.onclick=()=>{ PE.sel=x.dataset.d; hero.querySelectorAll(".pe-c.sel").forEach(y=>y.classList.remove("sel")); x.classList.add("sel"); pintarDia(); });
+  $("#peant").onclick=()=>{ PE.mesOff=off-1; PE.sel=null; pintarCal(); };
+  $("#pesig").onclick=()=>{ if(off<0){ PE.mesOff=off+1; PE.sel=null; pintarCal(); } };
+  out.innerHTML=extrasPE(md,ref);
+  enlazarExtrasPE();
+}
+async function pintarPE(){
+  if(PE.per[PE.modo]==="dia") return pintarCal();
+  const yo=++PE.n, md=PE.modo, ps=periodosPE(PE.per[md]), a=ps[ps.length-1].desde, b=ps[0].hasta, hero=$("#pehero"), out=$("#peout"); if(!hero) return;
+  const cols = md==="produccion" ? "fecha,producto_id,cantidad,costo_total" : "fecha,producto_id,cantidad,total,costo_unitario";
+  let filas, ref=null;
+  try{ await datosPE();
+    [filas, ref] = await Promise.all([ filasPE(md,cols,a,b), md==="ventas" ? filasPE("ventas",cols,masDias(hoy(),-29),hoy()) : Promise.resolve(null) ]); }
+  catch(e){ if(yo===PE.n) hero.innerHTML=`<div class="msg err">No se pudo leer: ${esc(motivo(e))}. Revisa la señal y vuelve a elegir el periodo.</div>`; return; }
+  if(yo!==PE.n || !$("#pehero")) return;
+  const fd=fijoDia(), nada=md==="produccion"?"producción":"ventas";
+  const gs=ps.map(g=>({ ...g, ...sumarPE(filas.filter(f=>f.fecha>=g.desde&&f.fecha<=g.hasta),md) })).map(g=>({ ...g, need:fd*g.t.dias, pct:pctPE(g.t.margen,fd*g.t.dias) }));
+  const detalle=g=>detallePE(g,md);
+  // El periodo actual, grande.
+  const g0=gs[0];
+  hero.innerHTML = !g0.t.n ? `<div class="pe-hero"><span class="pe-tit">${esc(g0.txt)}</span><p class="sub">Todavía no hay ${nada} registrada.</p></div>`
+    : `<details class="pe-hero"><summary><span class="pe-tit">${esc(g0.txt)}</span><span class="pe-big ${g0.pct>=100?"ok":"falta"}">${g0.pct}%</span>${barraPE(g0.pct)}<span class="pe-dif">${difPE(g0.t.margen,g0.need)} para cubrir los gastos fijos</span><span class="pe-ver">Ver detalle</span></summary>${detalle(g0)}</details>`;
+  // Los anteriores, en lista.
+  const ant=gs.slice(1).filter(g=>g.t.n);
+  let html = ant.length ? `<div class="card"><h2>Anteriores</h2>${ant.map(g=>`<details class="bd"><summary><span class="bl">${esc(g.txt)}</span>${barraPE(g.pct)}<b>${g.pct}%</b><small>${difPE(g.t.margen,g.need).toLowerCase()}</small></summary><div class="pe-det">${detalle(g)}</div></details>`).join("")}</div>` : "";
+  html+=extrasPE(md,ref);
   out.innerHTML=html;
-  $("#pedias").onchange=()=>{ const v=parseInt($("#pedias").value,10); if(!(v>=1&&v<=31)) return toast("Escribe un número de días entre 1 y 31.");
-    localStorage.setItem("pe_dias",String(v)); pintarPE().then(()=>{ const c=$("#pecfg"); if(c) c.open=true; }); };
+  enlazarExtrasPE();
 }
 // ---------- recetario (en «Más») ----------
 // Las recetas con sus ingredientes y lo que cuestan hoy. El precio de cada ingrediente sale de cómo se
