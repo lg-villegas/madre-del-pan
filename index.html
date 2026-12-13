@@ -120,6 +120,15 @@ body.escribiendo .fijo{bottom:0}
 body.escribiendo #toast{bottom:calc(16px + env(safe-area-inset-bottom))}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
 h2{font-size:20px;line-height:1.25;margin:0 0 6px;text-wrap:balance}.sub{color:var(--g);font-size:16px;margin:0 0 8px;text-wrap:pretty}
+.btn.sec{background:#fff;color:var(--c);border:1px solid var(--b)}
+.row.dos .btn{flex:1 1 140px}
+.check{display:flex;align-items:center;gap:10px;min-height:48px;margin:8px 0 0;font-weight:600}.check input{width:24px;height:24px;flex:none;accent-color:var(--c)}
+.check.hide{display:none}
+.link.peligro{color:var(--mal);display:block;margin:8px 0 0;min-height:48px}
+.linea h3{margin:0;font-size:18px}
+.item button.ir{color:var(--c)}
+.total small.mal{color:var(--mal)}
+details.foto img{display:block;width:100%;max-height:70vh;object-fit:contain;margin:10px 0 0;border-radius:10px;background:var(--c2)}
 .hide{display:none}
 main.ingreso{padding-top:calc(24px + env(safe-area-inset-top));padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 .bienvenida{text-align:center;padding:8px 0 4px}
@@ -913,21 +922,347 @@ function mermas(){
   }
 }
 // ---------- compras y gastos ----------
+// Tres formas de anotar un gasto, todas en la misma tabla "compras":
+// - A mano, como siempre (pasa por la cola, así que funciona sin señal).
+// - Una boleta (foto o PDF) que se sube aquí: se guarda en la carpeta privada "boletas", queda en
+//   "facturas" como pendiente, la función "leer-boleta" la lee con Claude y una persona revisa las
+//   líneas antes de guardar (función de la base confirmar_boleta: todo o nada).
+// - Por WhatsApp (cuando se una esa rama): la boleta de un proveedor conocido, o la foto que Olga se
+//   manda a su propio chat, queda sola como gasto (registrar_boleta_automatica). Aquí solo se ve en la lista.
+// La materia prima se guarda en paquetes del ingrediente, como la usa el Recetario (total ÷ cantidad =
+// precio del paquete). Lo que llegó en kilos, gramos o litros queda en notas: "Llegó: 2 kg".
+// Los datos de antes no se tocan, aunque algunos tengan la cantidad en kilos.
+const CATS = { materia_prima:["Materia prima","Lácteos","Grasas","Embutidos","Packing","Bebidas","Viveres"],
+  general:["Servicios","Servicio humano","Aseo","Mantenimiento","Maquinaria","Otros"] };
+// Los ingredientes usan otros nombres de categoría que Compras (Lacteo, Embutido, packing).
+const CAT_INSUMO = { lacteo:"Lácteos", lacteos:"Lácteos", embutido:"Embutidos", embutidos:"Embutidos", packing:"Packing", grasa:"Grasas", grasas:"Grasas", bebida:"Bebidas", bebidas:"Bebidas", viveres:"Viveres" };
+const catDeIns = i => CAT_INSUMO[norm(i?.categoria)] || "Materia prima";
+const catPorDefecto = (tipo,i) => tipo==="general" ? "Otros" : catDeIns(i);
+// Unidades en que puede llegar algo: [texto, cuánto es en la unidad del ingrediente, unidad del ingrediente].
+const UNI = { kg:["kilos",1000,"g"], g:["gramos",1,"g"], l:["litros",1000,"ml"], ml:["ml",1,"ml"], unidad:["unidades",1,"unidad"] };
+const llegoTxt = (q,u) => `${numTxt(q,3)} ${u==="kg"?"kg":u==="g"?"g":u==="l"?"L":u==="ml"?"ml":Number(q)===1?"unidad":"unidades"}`;
+const redondo3 = x => Math.round(x*1000)/1000;
+
+// Cómo escriben los proveedores cada ingrediente ("QUESO GAUDA COLUN 1KG" → Queso gauda). Lo guarda la
+// base cada vez que se confirma una boleta; se carga una vez por sesión.
+const simple = t => norm(t).replace(/\s+/g," ");
+let ALIAS = null;
+async function cargarAlias(){
+  if(ALIAS || !enLinea()) return;
+  try{ const { data } = await sb.from("alias_nombres").select("alias,insumo_id").eq("tipo","insumo").limit(5000);
+    if(data) ALIAS = new Map(data.filter(a=>a.insumo_id).map(a=>[a.alias,a.insumo_id])); }catch{}
+}
+function reconocerIns(txt, sugerido){
+  const I=mapI(), a=ALIAS?.get(simple(txt));
+  return (a && I.get(a)) || (sugerido && findIns(sugerido)) || findIns(txt) || null;
+}
+// Opciones de unidad para un ingrediente: paquetes (como se compra) y las que se pueden convertir.
+function unidadesDe(i){
+  const op=[];
+  if(!i) op.push(["paquete","paquetes"]);
+  else if(Number(i.presentacion)>0) op.push(["paquete",`paquetes de ${cantIng(i.presentacion,i.unidad_base)}`]);
+  Object.entries(UNI).forEach(([k,v])=>{ if(!i || v[2]===(i.unidad_base||"g")) op.push([k,v[0]]); });
+  return op;
+}
+// Lo que llegó, en la unidad del ingrediente y en paquetes. null si no se puede convertir.
+function convertir(i,q,u){
+  q=Number(q); if(!i || !(q>0)) return null;
+  const pres=Number(i.presentacion)||0;
+  if(u==="paquete") return pres>0 ? { base:q*pres, paquetes:q, txt:null } : null;
+  const v=UNI[u]; if(!v || v[2]!==(i.unidad_base||"g")) return null;
+  const base=q*v[1]; return { base, paquetes:pres>0?base/pres:null, txt:llegoTxt(q,u) };
+}
+// Precio que sale de esta compra, para mostrarlo y, si se marca, guardarlo en el ingrediente.
+function precioNuevo(i, conv, total){
+  if(!i || !conv || !(conv.base>0) || !(Number(total)>0) || !(Number(i.presentacion)>0)) return null;
+  const cu=Number(total)/conv.base;
+  return { costo_presentacion:Math.round(cu*Number(i.presentacion)), txt:precioTxt({ unidad_base:i.unidad_base, costo_unitario:cu }), antes:costoIns(i)!==null?precioTxt(i):null };
+}
+// Una línea de gasto lista para guardar: { concepto, tipo, insumo_id, cantidad, total, notas, ... }.
+// l: { concepto, tipo, insumo_id, q, u, total, categoria, marca, alias, precio }
+function armarLinea(l){
+  const mp=l.tipo!=="general", i=mp && l.insumo_id ? mapI().get(l.insumo_id) : null, q=Number(l.q);
+  const conv=i?convertir(i,l.q,l.u):null, pn=precioNuevo(i,conv,l.total);
+  let cantidad=q>0?q:null, notas=null;
+  if(conv){ if(conv.paquetes!=null) cantidad=redondo3(conv.paquetes); if(conv.txt) notas=`Llegó: ${conv.txt}`; }
+  else if(mp && q>0 && l.u && l.u!=="paquete") notas=`Llegó: ${llegoTxt(q,l.u)}`;
+  return { concepto:String(l.concepto||"").trim(), tipo:mp?"materia_prima":"general", insumo_id:i?.id||null,
+    categoria:l.categoria||catPorDefecto(l.tipo,i), marca:String(l.marca||"").trim()||null, cantidad,
+    total:l.total===""||l.total==null?null:Math.round(Number(l.total)), notas, alias:l.alias||null,
+    precio: gestor() && l.precio && pn ? { costo_presentacion:pn.costo_presentacion } : null, _pn:pn, _conv:conv, _i:i };
+}
+// Texto bajo la cantidad: a cuántos paquetes equivale y el precio que sale.
+function infoPrecio(a){
+  const p=[];
+  if(a._conv && a._conv.txt && a._conv.paquetes!=null) p.push(`${a._conv.paquetes===1?"Es 1 paquete":`Son ${numTxt(a._conv.paquetes,3)} paquetes`} de ${cantIng(a._i.presentacion,a._i.unidad_base)}.`);
+  if(a._pn) p.push(`Sale a ${a._pn.txt}${a._pn.antes?`; el precio guardado es ${a._pn.antes}`:""}.`);
+  return p.join(" ");
+}
+const ORIGEN_TXT = f => f.origen==="whatsapp" ? "llegó por WhatsApp" : f.origen==="whatsapp_propio" ? "foto por WhatsApp" : f.factura_id ? "de una boleta" : "";
+const lineaGasto = f => `${esc(f.concepto)}<small>${[clp(f.total), f.categoria||(f.tipo==="general"?"Gasto general":"Materia prima"), ORIGEN_TXT(f), f.proveedor].filter(Boolean).map(esc).join(" · ")}</small>`;
+const chipHTML = (n,v,t,on) => `<label><input type="radio" name="${n}" value="${esc(v)}"${on?" checked":""}><span>${esc(t)}</span></label>`;
+
+const CG = { boleta:null };     // boleta en revisión (sigue abierta si se cambia de pestaña)
 function compras(){
-  $("#main").innerHTML = `<div class="card"><h2>Compra o gasto</h2><p class="sub">Materia prima, sueldos, servicios, etc.</p>${insOpts()}
-  <label>Tipo</label><select id="tp"><option value="materia_prima">Materia prima</option><option value="general">Gasto general (sueldos, servicios…)</option></select>
-  <label>Detalle</label><input id="c" list="dli" placeholder="Ej: Harina, Luz, Sueldo" autocomplete="off">
-  <div class="row"><div><label>Cantidad</label><input id="q" type="number" inputmode="decimal" min="0" step="any" value="1"></div>
-  <div><label>Total pagado</label><input id="t" type="number" inputmode="numeric" min="0"></div></div>
-  <div class="row"><div><label>Proveedor</label><input id="pv"></div><div><label>Forma de pago</label><select id="f"><option>Efectivo</option><option>Digital</option></select></div></div>
-  <label>Fecha</label><input id="d" type="date" value="${hoy()}">
-  <button class="btn" id="go">Guardar</button></div>${lista("L")}`;
-  $("#go").onclick=()=>{ const c=$("#c").value.trim(), t=Number($("#t").value), q=parseFloat($("#q").value);
-    if(!c) return toast("Escribe el detalle"); if(!(t>=0)||$("#t").value==="") return toast("Falta el total");
-    const ins=$("#tp").value==="materia_prima"?findIns(c):null;
-    guardar($("#go"),"compras",{ fecha:$("#d").value, tipo:$("#tp").value, concepto:c, insumo_id:ins?.id||null, cantidad:q>0?q:null, total:t, subtotal:t, proveedor:$("#pv").value||null, medio_pago:$("#f").value, origen:"app" },"Guardado"); };
-  sb.from("compras").select("id,concepto,total,tipo,cantidad").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100)
-   .then(({data,error})=>pintar("L","compras",data||[],f=>`${esc(f.concepto)}<small>${clp(f.total)} · ${f.tipo==="general"?"gasto general":"materia prima"}</small>`,{ error }));
+  if(CG.boleta) return revisarBoleta();
+  $("#main").innerHTML = `<div class="card"><h2>Leer una boleta</h2><p class="sub">Saca una foto de la boleta o sube el PDF que mandó el proveedor. La app anota cada producto con su monto y tú lo revisas antes de guardar.</p>
+  <div class="row dos"><button class="btn" id="bfo" type="button">Sacar foto</button><button class="btn sec" id="bar" type="button">Subir foto o PDF</button></div>
+  <input type="file" id="ffo" accept="image/*" capture="environment" hidden><input type="file" id="far" accept="image/*,application/pdf" hidden>
+  <div id="bm" aria-live="polite"></div><div id="pend"></div></div>
+  <form class="card" id="fg" novalidate><h2>Anotar a mano</h2>${insOpts()}
+  <fieldset class="pagos"><legend>Tipo</legend>${chipHTML("tp","materia_prima","Materia prima",1)}${chipHTML("tp","general","Gasto general")}</fieldset>
+  <label for="c" id="cl">Qué se compró</label><input id="c" list="dli" autocomplete="off" maxlength="120" placeholder="Ej: Harina, Queso gauda" enterkeyhint="next" aria-describedby="ci">
+  <p class="ayuda" id="ci"></p>
+  <div class="row"><div><label for="q">Cantidad</label><input id="q" type="number" inputmode="decimal" min="0" step="any" value="1"></div><div id="uw"><label for="u">Unidad</label><select id="u"></select></div></div>
+  <label for="t">Total pagado</label><div class="pesa"><span aria-hidden="true">$</span><input id="t" type="number" inputmode="numeric" min="0" step="1" enterkeyhint="done" aria-describedby="pi"></div>
+  <p class="ayuda" id="pi"></p><label class="check hide" id="pcw"><input type="checkbox" id="pc"><span>Actualizar el precio del ingrediente</span></label>
+  <fieldset class="pagos"><legend>Forma de pago</legend>${chipHTML("f","Efectivo","Efectivo",1)}${chipHTML("f","Digital","Digital")}</fieldset>
+  <details class="opc"><summary><span>Más datos<small>Categoría, proveedor, marca, fecha o nota</small></span>${ICO.abajo}</summary>
+  <label for="cat">Categoría</label><select id="cat"></select>
+  <label for="pv">Proveedor <span class="opcional">(opcional)</span></label><input id="pv" maxlength="80" autocomplete="off">
+  <label for="mc">Marca <span class="opcional">(opcional)</span></label><input id="mc" maxlength="60" autocomplete="off">
+  <label for="d">Fecha</label><input id="d" type="date" value="${hoy()}">
+  <label for="nt">Nota <span class="opcional">(opcional)</span></label><input id="nt" maxlength="200" autocomplete="off"></details>
+  <div class="fijo"><button class="btn" id="go" type="submit">Guardar gasto</button></div></form>${lista("L","Gastos de hoy")}`;
+
+  const tipo=()=>document.querySelector("input[name=tp]:checked")?.value||"materia_prima";
+  let catTocada=false;
+  const linea=()=>({ concepto:$("#c").value, tipo:tipo(), insumo_id:tipo()==="general"?null:reconocerIns($("#c").value)?.id||null,
+    q:$("#q").value, u:tipo()==="general"?"":$("#u").value, total:$("#t").value, categoria:$("#cat").value, marca:$("#mc").value, alias:$("#c").value, precio:$("#pc").checked });
+  const pintarForm=()=>{
+    const mp=tipo()==="materia_prima", i=mp?reconocerIns($("#c").value):null, txt=$("#c").value.trim();
+    $("#c").setAttribute("list", mp?"dli":""); $("#c").placeholder = mp ? "Ej: Harina, Queso gauda" : "Ej: Luz, Gas, Sueldo, Arriendo";
+    const ops=mp?unidadesDe(i):[], prev=$("#u").value;
+    $("#u").innerHTML=ops.map(o=>`<option value="${o[0]}">${esc(o[1])}</option>`).join("");
+    if(ops.some(o=>o[0]===prev)) $("#u").value=prev;
+    $("#uw").classList.toggle("hide",!mp);
+    const cats=CATS[tipo()], cv=catTocada && cats.includes($("#cat").value) ? $("#cat").value : catPorDefecto(tipo(),i);
+    $("#cat").innerHTML=cats.map(c=>`<option${c===cv?" selected":""}>${esc(c)}</option>`).join("");
+    $("#ci").textContent = !mp || !txt ? "" : i ? `Ingrediente: ${i.nombre}. Se compra en ${compraTxt(i)}.` : "No está en la lista de ingredientes: se guarda igual, sin asociar.";
+    precio();
+  };
+  const precio=()=>{ const a=armarLinea(linea());
+    $("#pi").textContent=infoPrecio(a);
+    const puede=gestor() && !!a._pn && enLinea(); $("#pcw").classList.toggle("hide",!puede); if(!puede) $("#pc").checked=false; };
+  document.querySelectorAll("input[name=tp]").forEach(r=>r.onchange=()=>{ catTocada=false; pintarForm(); });
+  $("#c").oninput=pintarForm; $("#u").onchange=precio; $("#q").oninput=precio; $("#t").oninput=precio;
+  $("#cat").onchange=()=>{ catTocada=true; };
+  pintarForm(); cargarAlias().then(()=>{ if($("#fg")) pintarForm(); });
+
+  $("#fg").onsubmit=async e=>{ e.preventDefault();
+    const a=armarLinea(linea());
+    if(!a.concepto) return toast(tipo()==="general" ? "Falta qué se pagó: por ejemplo «Luz» o «Sueldo»." : "Falta qué se compró: por ejemplo «Harina».");
+    if(a.total===null || !(a.total>=0)) return toast("Falta el total pagado.");
+    const nota=[a.notas, $("#nt").value.trim()].filter(Boolean).join(". ");
+    const i=a._i, previo=i?{ costo_presentacion:i.costo_presentacion }:null, cambia=a.precio;
+    const ok=await guardar($("#go"),"compras",{ fecha:$("#d").value||hoy(), tipo:a.tipo, concepto:a.concepto, insumo_id:a.insumo_id, categoria:a.categoria, cantidad:a.cantidad,
+      total:a.total, subtotal:a.total, proveedor:$("#pv").value.trim()||null, marca:a.marca, medio_pago:document.querySelector("input[name=f]:checked")?.value||null, notas:nota||null, origen:"app" },
+      `Gasto guardado: ${a.concepto}`);
+    if(ok && cambia && i){ const v=await guardarPrecio(i.id, cambia);
+      toast(v.ok?`Precio de ${i.nombre} actualizado`:`El gasto quedó guardado, pero el precio no se actualizó: ${v.motivo}.`, v.ok?{ txt:"Deshacer", ms:PLAZO_DESHACER, fn:async()=>{ const w=await guardarPrecio(i.id,previo); toast(w.ok?"Listo: quedó el precio de antes.":`No se pudo deshacer: ${w.motivo}.`); } }:undefined); }
+  };
+
+  $("#bfo").onclick=()=>$("#ffo").click(); $("#bar").onclick=()=>$("#far").click();
+  $("#ffo").onchange=$("#far").onchange=e=>{ const f=e.target.files?.[0]; e.target.value=""; if(f) subirBoleta(f); };
+  boletasPendientes();
+  cargarLista("L","compras",sb.from("compras").select("id,fecha,concepto,total,tipo,categoria,proveedor,origen,factura_id").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100),
+    lineaGasto,{ que:f=>`${f.concepto||""}, ${clp(f.total)}`, vacio:"Todavía no hay gastos hoy.",
+    resumen:fs=>`<p class="resumen">Hoy van ${clp(fs.reduce((s,f)=>s+(Number(f.total)||0),0))} en ${fs.length} ${fs.length===1?"gasto":"gastos"}.</p>` });
+}
+
+// Boletas subidas que nadie ha revisado todavía (por ejemplo, si se cerró la app a medio camino).
+async function boletasPendientes(){
+  const el=$("#pend"); if(!el || !enLinea()) return;
+  const { data } = await sb.from("facturas").select("id,fecha,proveedor,total,foto_path,created_at").eq("estado","pendiente").order("created_at",{ascending:false}).limit(20);
+  if(!data?.length || !$("#pend")) return;
+  $("#pend").innerHTML=`<h3 class="grupo">Boletas por revisar</h3>${data.map(f=>`<div class="item"><div>${esc(f.proveedor||"Boleta sin revisar")}<small>${esc(fechaTxt(f.fecha))}${f.total!=null?` · ${clp(f.total)}`:""}</small></div><button class="ir" data-id="${f.id}">Revisar</button></div>`).join("")}`;
+  $("#pend").querySelectorAll("button[data-id]").forEach(b=>b.onclick=()=>abrirBoleta(data.find(f=>f.id===b.dataset.id)));
+}
+const fechaTxt = f => f===hoy() ? "hoy" : new Date(f+"T12:00").toLocaleDateString("es-CL",{ day:"numeric", month:"long" });
+
+// Foto más liviana: hasta 2000 px por lado, en JPG. Basta para leer la boleta y sube rápido con poca señal.
+async function achicarFoto(file, max=2000){
+  const img=await new Promise((ok,mal)=>{ const u=URL.createObjectURL(file), im=new Image();
+    im.onload=()=>{ URL.revokeObjectURL(u); ok(im); }; im.onerror=()=>{ URL.revokeObjectURL(u); mal(new Error("foto")); }; im.src=u; });
+  const k=Math.min(1, max/Math.max(img.naturalWidth,img.naturalHeight)), c=document.createElement("canvas");
+  c.width=Math.round(img.naturalWidth*k); c.height=Math.round(img.naturalHeight*k);
+  c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  return new Promise((ok,mal)=>c.toBlob(b=>b?ok(b):mal(new Error("foto")),"image/jpeg",0.85));
+}
+async function subirBoleta(file){
+  const msg=(t,c="err")=>{ const el=$("#bm"); if(el) el.innerHTML=c?`<div class="msg ${c}">${esc(t)}</div>`:`<p class="sub" role="status">${esc(t)}</p>`; };
+  const botones=on=>["#bfo","#bar"].forEach(s=>{ if($(s)) $(s).disabled=!on; });
+  if(!enLinea()) return msg("Sin señal no se puede subir la boleta. Anota el gasto a mano o inténtalo cuando vuelva la señal.");
+  const pdf=file.type==="application/pdf" || /\.pdf$/i.test(file.name||"");
+  if(!pdf && !/^image\//.test(file.type)) return msg("Ese archivo no es una foto ni un PDF.");
+  botones(false); msg("Subiendo la boleta…","");
+  let blob=file, ext="pdf", tipo="application/pdf";
+  if(!pdf){
+    try{ blob=await achicarFoto(file); ext="jpg"; tipo="image/jpeg"; }
+    catch{ if(!["image/jpeg","image/png","image/webp","image/gif"].includes(file.type)){ botones(true); return msg("No se pudo abrir esa foto. Sácala de nuevo con la cámara o súbela como JPG."); }
+      tipo=file.type; ext=tipo==="image/jpeg"?"jpg":tipo.split("/")[1]; }
+  }
+  if(blob.size>10*1024*1024){ botones(true); return msg("El archivo pesa más de 10 MB. Prueba con una foto de la boleta o un PDF más liviano."); }
+  const id=nuevoId(), fecha=hoy(), path=`${S.negocio}/${fecha}/${id}.${ext}`;
+  let r;
+  try{ r=await sb.storage.from("boletas").upload(path, blob, { contentType:tipo, upsert:false }); }catch(e){ r={ error:e }; }
+  if(r.error){ botones(true); return msg(esRed(r.error) ? "Se cortó la señal al subir la boleta. Inténtalo de nuevo." : "No se pudo subir la boleta. Inténtalo de nuevo o anota el gasto a mano."); }
+  const { error } = await sb.from("facturas").insert({ id, negocio_id:S.negocio, fecha, foto_path:path });
+  if(error){ sb.storage.from("boletas").remove([path]).catch(()=>{}); botones(true); return msg(`No se pudo guardar la boleta: ${motivo(error)}. Inténtalo de nuevo.`); }
+  msg("Leyendo la boleta… puede tardar unos segundos.","");
+  await abrirBoleta({ id, fecha, foto_path:path }, true);
+}
+
+// La función "leer-boleta" devuelve lo leído (y lo guarda, para no pagar dos veces la misma lectura).
+async function leerBoleta(id, releer=false){
+  try{
+    const { data, error } = await sb.functions.invoke("leer-boleta",{ body:{ factura_id:id, releer } });
+    if(!error) return { datos:data?.datos||null };
+    let cuerpo=null; try{ cuerpo=await error.context?.json(); }catch{}
+    if(error.name==="FunctionsFetchError" && !cuerpo) return { error:"red" };
+    return { error:cuerpo?.error||"no_activada", mensaje:cuerpo?.mensaje };
+  }catch{ return { error:"red" }; }
+}
+const AVISO_LECTURA = {
+  sin_llave:"La lectura automática todavía no está activada. Anota abajo los productos de la boleta; la foto queda guardada con el gasto.",
+  no_activada:"La lectura automática todavía no está activada. Anota abajo los productos de la boleta; la foto queda guardada con el gasto.",
+  no_se_pudo_leer:"No se pudo leer esta boleta: puede que la foto esté borrosa o cortada. Anota los productos abajo, o descártala y sácale otra foto.",
+  red:"Se cortó la señal mientras se leía la boleta. Puedes anotar los productos abajo o volver a intentarlo.",
+};
+const medioDe = m => !m ? "Efectivo" : norm(m).startsWith("efectivo") ? "Efectivo" : "Digital";
+function lineasDe(datos){
+  return (datos?.lineas||[]).map(l=>{
+    const mp=l.tipo!=="general", i=mp?reconocerIns(l.descripcion,l.ingrediente):null, b=Number(l.cantidad_base);
+    let q=l.cantidad ?? "", u=["kg","g","l","ml","unidad"].includes(l.unidad) ? l.unidad : "paquete";
+    if(i && b>0){ const ub=i.unidad_base||"g";
+      if(ub==="unidad"){ u="unidad"; q=b; } else { const k=ub==="g"?"kg":"l", c=ub==="g"?"g":"ml"; u=b>=1000?k:c; q=b>=1000?b/1000:b; } }
+    const cats=CATS[mp?"materia_prima":"general"];
+    return { concepto:l.descripcion||"", alias:l.descripcion||"", tipo:mp?"materia_prima":"general", insumo_id:i?.id||"", q, u,
+      total:l.total ?? "", categoria:cats.includes(l.categoria)?l.categoria:catPorDefecto(mp?"materia_prima":"general",i), marca:l.marca||"", precio:false };
+  });
+}
+async function abrirBoleta(f, recien=false){
+  await cargarAlias();
+  let datos=null, aviso="";
+  if(!recien){ const { data } = await sb.from("facturas").select("id,fecha,proveedor,numero,total,foto_path,datos_leidos,estado").eq("id",f.id).maybeSingle();
+    if(!data || data.estado!=="pendiente"){ toast("Esa boleta ya no está pendiente."); return boletasPendientes(); }
+    f=data; datos=data.datos_leidos; }
+  if(!datos){ const r=await leerBoleta(f.id); datos=r.datos; if(r.error) aviso=AVISO_LECTURA[r.error] || r.mensaje || "No se pudo leer la boleta. Anota los productos abajo."; }
+  if(datos && datos.es_boleta===false) aviso="Esto no parece una boleta ni una factura. Si lo es, anota los productos abajo; si no, descártala.";
+  const lineas=lineasDe(datos);
+  const fd=/^\d{4}-\d{2}-\d{2}$/.test(datos?.fecha||"")?datos.fecha:null;
+  CG.boleta={ id:f.id, foto_path:f.foto_path, fecha:fd||f.fecha||hoy(), proveedor:datos?.proveedor||f.proveedor||"", numero:datos?.numero||f.numero||"",
+    total:datos?.total ?? f.total ?? "", medio:medioDe(datos?.medio_pago), dudas:datos?.dudas||"", aviso,
+    lineas:lineas.length?lineas:[{ concepto:"", alias:"", tipo:"materia_prima", insumo_id:"", q:1, u:"paquete", total:"", categoria:"Materia prima", marca:"", precio:false }] };
+  if(S.tab==="compras"){ revisarBoleta(); window.scrollTo(0,0); }
+}
+
+// Revisar lo leído: cada línea se puede corregir, quitar o agregar. Nada se guarda hasta tocar «Guardar gastos».
+function revisarBoleta(){
+  const B=CG.boleta;
+  $("#main").innerHTML=`<div class="card"><button class="volver" id="bv" type="button">${ICO_VOLVER}<span>Volver a gastos</span></button>
+  <h2>Revisar la boleta</h2>${B.aviso?`<div class="msg err">${esc(B.aviso)}</div>`:`<p class="sub">Revisa cada línea y corrige lo que haga falta antes de guardar.</p>`}
+  ${B.dudas?`<p class="ayuda">Al leerla quedó una duda: ${esc(B.dudas)}</p>`:""}<div id="bfoto"></div>
+  <label for="bp">Proveedor</label><input id="bp" maxlength="80" autocomplete="off" value="${esc(B.proveedor)}">
+  <div class="row"><div><label for="bd">Fecha</label><input id="bd" type="date" value="${esc(B.fecha)}"></div><div><label for="bn">N° de boleta <span class="opcional">(opcional)</span></label><input id="bn" maxlength="40" autocomplete="off" value="${esc(B.numero)}"></div></div>
+  <label for="bt">Total de la boleta</label><div class="pesa"><span aria-hidden="true">$</span><input id="bt" type="number" inputmode="numeric" min="0" step="1" value="${esc(B.total)}"></div>
+  <fieldset class="pagos"><legend>Forma de pago</legend>${chipHTML("bf","Efectivo","Efectivo",B.medio==="Efectivo")}${chipHTML("bf","Digital","Digital",B.medio==="Digital")}</fieldset></div>
+  <div id="blin"></div>
+  <div class="card"><button class="btn sec" id="badd" type="button">Agregar otra línea</button>
+  <button class="link peligro" id="bdes" type="button">Descartar esta boleta</button>
+  <div class="fijo"><p class="total" id="bsum" aria-live="polite"></p><button class="btn" id="bgo" type="button">Guardar gastos</button></div></div>`;
+  fotoBoleta();
+  pintarLineas();
+  $("#bv").onclick=()=>{ leerCabecera(); CG.boleta=null; compras(); window.scrollTo(0,0); };
+  ["#bp","#bd","#bn"].forEach(s=>$(s).oninput=leerCabecera);
+  $("#bt").oninput=()=>{ leerCabecera(); sumaBoleta(); };
+  document.querySelectorAll("input[name=bf]").forEach(r=>r.onchange=leerCabecera);
+  $("#badd").onclick=()=>{ B.lineas.push({ concepto:"", alias:"", tipo:"materia_prima", insumo_id:"", q:1, u:"paquete", total:"", categoria:"Materia prima", marca:"", precio:false });
+    pintarLineas(); $(`#l${B.lineas.length-1}c`)?.focus(); };
+  let armado=false;
+  $("#bdes").onclick=async()=>{
+    if(!armado){ armado=true; $("#bdes").textContent="Toca otra vez para descartarla"; setTimeout(()=>{ armado=false; if($("#bdes")) $("#bdes").textContent="Descartar esta boleta"; },5000); return; }
+    const { data, error } = await sb.rpc("descartar_boleta",{ p_factura:B.id });
+    if(error) return toast(`No se pudo descartar: ${esRed(error)?"no hay señal":motivo(error)}.`);
+    if(gestor() && B.foto_path) sb.storage.from("boletas").remove([B.foto_path]).catch(()=>{});
+    CG.boleta=null; toast(data?"Boleta descartada":"Esa boleta ya estaba guardada."); compras(); window.scrollTo(0,0);
+  };
+  $("#bgo").onclick=guardarBoleta;
+}
+function leerCabecera(){ const B=CG.boleta; if(!B || !$("#bp")) return;
+  B.proveedor=$("#bp").value; B.fecha=$("#bd").value; B.numero=$("#bn").value; B.total=$("#bt").value;
+  B.medio=document.querySelector("input[name=bf]:checked")?.value||B.medio; }
+async function fotoBoleta(){
+  const B=CG.boleta; if(!B?.foto_path) return;
+  const { data } = await sb.storage.from("boletas").createSignedUrl(B.foto_path, 3600).catch(()=>({}));
+  const el=$("#bfoto"); if(!el || !data?.signedUrl || CG.boleta!==B) return;
+  el.innerHTML = /\.pdf$/i.test(B.foto_path) ? `<p><a class="link" href="${esc(data.signedUrl)}" target="_blank" rel="noopener">Abrir el PDF de la boleta</a></p>`
+    : `<details class="opc foto" open><summary><span>Foto de la boleta</span>${ICO.abajo}</summary><img src="${esc(data.signedUrl)}" alt="Foto de la boleta"></details>`;
+}
+function lineaHTML(l,k){
+  const mp=l.tipo!=="general", I=mapI(), i=mp&&l.insumo_id?I.get(l.insumo_id):null, ops=mp?unidadesDe(i):[];
+  if(mp && !ops.some(o=>o[0]===l.u)) l.u=ops[0]?.[0]||"paquete";
+  const cats=CATS[l.tipo];
+  return `<div class="card linea" data-k="${k}"><h3>Línea ${k+1}</h3>
+  <label for="l${k}c">Detalle</label><input id="l${k}c" data-c="concepto" maxlength="120" autocomplete="off" value="${esc(l.concepto)}">
+  <fieldset class="pagos"><legend>Tipo</legend>${chipHTML(`l${k}t`,"materia_prima","Materia prima",mp)}${chipHTML(`l${k}t`,"general","Gasto general",!mp)}</fieldset>
+  ${mp?`<label for="l${k}i">Ingrediente</label><select id="l${k}i" data-c="insumo_id"><option value="">No está en la lista</option>${S.insumos.map(x=>`<option value="${x.id}"${x.id===l.insumo_id?" selected":""}>${esc(x.nombre)}</option>`).join("")}</select>
+  ${i?`<p class="ayuda">Se compra en ${esc(compraTxt(i))}.</p>`:""}`:""}
+  <div class="row"><div><label for="l${k}q">${mp?"Cantidad que llegó":"Cantidad"}</label><input id="l${k}q" data-c="q" type="number" inputmode="decimal" min="0" step="any" value="${esc(l.q)}"></div>
+  ${mp?`<div><label for="l${k}u">Unidad</label><select id="l${k}u" data-c="u">${ops.map(o=>`<option value="${o[0]}"${o[0]===l.u?" selected":""}>${esc(o[1])}</option>`).join("")}</select></div>`:""}</div>
+  <label for="l${k}m">Monto</label><div class="pesa"><span aria-hidden="true">$</span><input id="l${k}m" data-c="total" type="number" inputmode="numeric" min="0" step="1" value="${esc(l.total)}"></div>
+  <p class="ayuda" data-p></p><label class="check hide" data-pw><input type="checkbox" data-c="precio"${l.precio?" checked":""}><span>Actualizar el precio del ingrediente</span></label>
+  <label for="l${k}g">Categoría</label><select id="l${k}g" data-c="categoria">${cats.map(c=>`<option${c===l.categoria?" selected":""}>${esc(c)}</option>`).join("")}</select>
+  ${CG.boleta.lineas.length>1?`<button class="link peligro" type="button" data-quitar>Quitar esta línea</button>`:""}</div>`;
+}
+function pintarLineas(){
+  const B=CG.boleta, el=$("#blin");
+  el.innerHTML=B.lineas.map(lineaHTML).join("");
+  el.querySelectorAll(".linea").forEach(n=>{ const k=Number(n.dataset.k), l=B.lineas[k];
+    n.querySelectorAll("[data-c]").forEach(c=>{
+      const campo=c.dataset.c;
+      c.addEventListener(c.tagName==="SELECT"||c.type==="checkbox"?"change":"input",()=>{
+        l[campo]=c.type==="checkbox"?c.checked:c.value;
+        if(campo==="insumo_id"){ l.categoria=catPorDefecto(l.tipo, mapI().get(l.insumo_id)); l.precio=false; const foco=document.activeElement?.id; pintarLineas(); if(foco) $("#"+foco)?.focus(); return; }
+        infoLinea(n,l); sumaBoleta(); });
+    });
+    n.querySelectorAll(`input[name=l${k}t]`).forEach(r=>r.onchange=()=>{ l.tipo=r.value; l.categoria=catPorDefecto(l.tipo, l.tipo==="general"?null:mapI().get(l.insumo_id)); l.precio=false; pintarLineas(); $(`#l${k}c`)?.focus(); });
+    n.querySelector("[data-quitar]")?.addEventListener("click",()=>{ B.lineas.splice(k,1); pintarLineas(); toast(`Línea ${k+1} quitada`); });
+    infoLinea(n,l);
+  });
+  sumaBoleta();
+}
+function infoLinea(n,l){
+  const a=armarLinea(l), p=n.querySelector("[data-p]"), w=n.querySelector("[data-pw]");
+  p.textContent=infoPrecio(a);
+  const puede=gestor() && !!a._pn; w.classList.toggle("hide",!puede); if(!puede){ l.precio=false; w.querySelector("input").checked=false; }
+}
+function sumaBoleta(){
+  const B=CG.boleta, el=$("#bsum"); if(!el) return;
+  const s=B.lineas.reduce((a,l)=>a+(Number(l.total)||0),0), t=Number($("#bt")?.value);
+  const n=B.lineas.length, base=`${n} ${n===1?"línea":"líneas"} por <b>${clp(s)}</b>`;
+  el.innerHTML = $("#bt")?.value!=="" && t>0 && Math.abs(t-s)>=1
+    ? `${base}<small class="mal">No calza con el total de la boleta (${clp(t)}): faltan o sobran ${clp(Math.abs(t-s))}. Revisa los montos o agrega una línea.</small>` : base;
+}
+async function guardarBoleta(){
+  const B=CG.boleta, btn=$("#bgo"); if(btn.disabled) return;
+  leerCabecera();
+  if(!enLinea()) return toast("Sin señal no se puede guardar la boleta. Queda abierta aquí; guárdala cuando vuelva la señal.");
+  const ls=B.lineas.map(armarLinea);
+  const k=ls.findIndex(a=>!a.concepto || a.total===null || !(a.total>=0));
+  if(k>=0){ $(`#l${k}${ls[k].concepto?"m":"c"}`)?.focus(); return toast(`A la línea ${k+1} le falta ${ls[k].concepto?"el monto":"el detalle"}.`); }
+  btn.disabled=true; btn.textContent="Guardando…";
+  const { data, error } = await sb.rpc("confirmar_boleta",{ p_factura:B.id, p_fecha:B.fecha||hoy(), p_proveedor:B.proveedor.trim()||null, p_numero:B.numero.trim()||null,
+    p_total:B.total===""?null:Math.round(Number(B.total)), p_medio_pago:B.medio, p_lineas:ls.map(({ _pn,_conv,_i,...a })=>a) });
+  btn.disabled=false; btn.textContent="Guardar gastos";
+  if(error){
+    if(/ya fue guardada/i.test(error.message||"")){ CG.boleta=null; toast("Esta boleta ya estaba guardada."); return compras(); }
+    return toast(`No se pudo guardar: ${esRed(error)?"se cortó la señal":motivo(error)}. La boleta sigue aquí; inténtalo de nuevo.`, { ms:5000 });
+  }
+  CG.boleta=null;
+  if(data?.precios) await recargarRecetario();
+  toast(`Boleta guardada: ${data?.compras??ls.length} ${(data?.compras??ls.length)===1?"gasto":"gastos"}${data?.precios?` y ${data.precios} ${data.precios===1?"precio actualizado":"precios actualizados"}`:""}`);
+  compras(); window.scrollTo(0,0);
 }
 // ---------- resumen ----------
 async function resumen(){
