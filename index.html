@@ -162,6 +162,7 @@ main.ingreso .link{display:block;margin:8px auto 0;min-height:48px}
 .cuenta{margin:12px 0 0;padding:12px 14px;border-radius:12px;background:var(--c2);font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;text-wrap:pretty}
 .cuenta small{display:block;font-size:16px;font-weight:400;color:var(--g)}
 .item .usar{color:var(--c)}
+.item .unid{flex:none;font-size:24px;line-height:1.25;font-weight:700;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -1040,17 +1041,27 @@ function vistaReceta(){
   const tile=(v,t,cl="")=>`<div class="${cl}"><b>${v}</b><span>${t}</span></div>`;
   const frase = !c.ok ? `<div class="msg err">${c.faltan.length?`Falta el precio de: <b>${esc(c.faltan.join(", "))}</b>. Sin ese precio no se puede calcular el costo de esta receta.`:"A esta receta le falta lo que rinde o sus ingredientes, así que no se puede calcular el costo."}</div>`
     : `<p class="resumen">${porHarina?`Con <b>${kgTxt(c.harina)} de harina</b>, l`:"L"}os ingredientes de la receta cuestan <b>${clp(c.costo)}</b>. Sumando la merma (${pctTxt(c.merma)}), el costo bruto de producción es <b>${clp(c.bruto)}</b>: ${clp(c.bruto/c.rend*1000)} por kilo de masa${porHarina?` y ${clp(c.bruto/c.harina*1000)} por kilo de harina`:""}.</p>`;
-  const unidades = c.ok ? prods.filter(p=>p.tipo==="elaborado").map(p=>{
-      if(p.unidad_venta==="g") return `<div class="item"><div>${esc(p.nombre)}<small>por kilo</small></div><b class="cuesta">${clp(c.bruto/c.rend*1000)}</b></div>`;
-      const pu=Number(p.peso_unitario); return pu>0 ? `<div class="item"><div>${esc(p.nombre)}<small>${gramosTxt(pu)} por unidad</small></div><b class="cuesta">${clp(c.bruto/c.rend*pu)}</b></div>` : ""; }).join("") : "";
+  // Unidades que salen: cada producto hecho con esta receta y, si es una masa base, los productos de las
+  // recetas que la llevan dentro (Cachito, Pan de completo…). Cada número supone que toda la masa se usa
+  // para ese producto. Se recalcula con los kilos de la calculadora.
+  const conPeso=p=>p.tipo==="elaborado";
+  const propios=prods.filter(conPeso).map(p=>({ p, gPor:1, cu:c.ok?c.bruto/c.rend:null }));
+  // Solo masas con harina: un jarabe o un topping dentro de otra receta no da «unidades».
+  const ajenos=!porHarina ? [] : usaEn.flatMap(x=>{ const q=compsDe(x.id).filter(k=>k.subreceta_id===r.id).reduce((a,k)=>a+Number(k.cantidad),0), cx=cifras(x);
+    return q>0 && cx.rend>0 ? S.productos.filter(p=>p.receta_id===x.id && conPeso(p)).map(p=>({ p, x, gPor:cx.rend/q, cu:cx.ok?cx.bruto/cx.rend:null })) : []; });
+  const filaUnid=(u,masa)=>{ const g=masa*u.gPor, pu=Number(u.p.peso_unitario), porKilo=u.p.unidad_venta==="g";
+    const det=[u.x?`va en ${esc(u.x.nombre)}`:"", porKilo?"se vende por kilo":pu>0?`${gramosTxt(pu)} cada uno`:"falta el peso por unidad", u.cu!==null&&(porKilo||pu>0)?(porKilo?`${clp(u.cu*1000)} el kilo`:`${clp(u.cu*pu)} c/u`):""].filter(Boolean).join(" · ");
+    const n=porKilo?kgTxt(g):pu>0?Math.floor(g/pu).toLocaleString("es-CL"):"—";
+    return `<div class="item"><div>${esc(u.p.nombre)}<small>${det}</small></div><b class="unid">${n}</b></div>`; };
   $("#main").innerHTML = `<button type="button" class="volver" id="rvv">${ICO_VOLVER}Todas las recetas</button>
   <div class="card"><h2>${esc(r.nombre)}</h2><p class="sub">${r.tipo==="base"?"Masa o preparación base":"Receta"}${prods.length?` · se vende como ${esc(prods.map(p=>p.nombre).join(", "))}`:""}${usaEn.length?` · va dentro de ${esc(usaEn.map(x=>x.nombre).join(", "))}`:""}</p>
   <div class="kpi costos">${porHarina?tile(kgTxt(c.harina),"Harina de la receta"):""}${tile(kgTxt(c.rend),"Masa que sale")}${c.ok?tile(clp(c.costo),"Costo de la receta (ingredientes)")+tile(clp(c.bruto),"Costo bruto total, con merma","fuerte"):""}</div>
   ${frase}</div>
-  ${unidades?`<div class="card"><h2>Costo por unidad</h2><p class="sub">Materia prima con merma, sin ganancia. Es el mismo costo que usa Producción.</p>${unidades}</div>`:""}
-  ${c.ok&&base>0?`<div class="card"><h2>${porHarina?"Calcular con otra cantidad de harina":"Calcular con otra cantidad de masa"}</h2><p class="sub">Escribe cuántos kilos ${porHarina?"de harina":"de masa"} vas a usar y la receta se ajusta en proporción.</p>
+  ${base>0&&c.rend>0?`<div class="card"><h2>${propios.length||ajenos.length?"Unidades que salen":porHarina?"Calcular con otra cantidad de harina":"Calcular con otra cantidad de masa"}</h2><p class="sub">Con la receta tal como está. Cambia los kilos ${porHarina?"de harina":"de masa"} para ver otra cantidad.</p>
   <label for="rk">${porHarina?"Kilos de harina":"Kilos de masa"}</label><div class="conu"><input id="rk" type="number" inputmode="decimal" min="0" step="any" enterkeyhint="done"><span>kg</span></div>
-  <div class="rapidas" id="rkr"></div><div class="cuenta" id="rkc" aria-live="polite"></div></div>`:""}
+  <div class="rapidas" id="rkr"></div><div class="cuenta" id="rkc" aria-live="polite"></div>
+  ${propios.length?`<h3 class="grupo">Productos de esta masa</h3><p class="sub">Cada número es si toda la masa se usa para ese producto.</p><div id="rku1"></div>`:""}
+  ${ajenos.length?`<h3 class="grupo">Productos que llevan esta masa</h3><p class="sub">Cada número es si toda la masa se usa en esa receta.</p><div id="rku2"></div>`:""}</div>`:""}
   <div class="card"><h2>Ingredientes</h2><p class="sub">${porHarina?`Para ${kgTxt(c.harina)} de harina.`:"Para la receta completa."} Cada precio sale de cómo se compra el ingrediente.</p><div id="ril">${comps.length?comps.map(filaIngrediente).join(""):`<p class="sub">Esta receta todavía no tiene ingredientes.</p>`}</div>
   ${gestor()?`<button class="btn" id="red" type="button">Cambiar ingredientes y cantidades</button>`:avisoSoloVer}</div>
   ${r.notas?`<div class="card"><h2>Notas</h2><p class="sub">${esc(r.notas)}</p></div>`:""}`;
@@ -1060,15 +1071,16 @@ function vistaReceta(){
   if($("#red")) $("#red").onclick=()=>{ if(!enLinea()) return toast("Sin señal: para cambiar una receta hace falta internet."); empezarEdicion(r); };
   if($("#rk")){
     const saco=S.insumos.find(i=>norm(i.nombre)==="harina")?.presentacion, sacoKg=Number(saco)>=5000?Number(saco)/1000:null;
+    const kgReceta=String(Math.round(base)/1000);
     const op=[{ kg:base/1000, txt:"La receta" }, ...(porHarina&&sacoKg?[{ kg:sacoKg, txt:"1 saco" },{ kg:sacoKg*2, txt:"2 sacos" }]:[{ kg:10, txt:"10 kg" },{ kg:25, txt:"25 kg" }])];
     $("#rkr").innerHTML=op.map((o,i)=>`<button type="button" data-k="${i}">${esc(o.txt)}</button>`).join("");
     const calc=()=>{ const kg=parseFloat(String($("#rk").value).replace(",",".")); RC.kg=$("#rk").value;
-      if(!(kg>0)){ $("#rkc").innerHTML=`<small>Escribe los kilos o toca un botón.</small>`; return; }
-      const f=kg*1000/base, masa=c.rend*f;
-      const piezas=prods.filter(p=>p.tipo==="elaborado"&&p.unidad_venta!=="g"&&Number(p.peso_unitario)>0).slice(0,3)
-        .map(p=>`≈ ${Math.floor(masa/Number(p.peso_unitario)).toLocaleString("es-CL")} ${esc(p.nombre)} de ${gramosTxt(p.peso_unitario)}`);
-      $("#rkc").innerHTML=`Costo bruto: ${clp(c.bruto*f)}<small>Con ${numTxt(kg)} kg ${porHarina?"de harina":"de masa"}: ingredientes ${clp(c.costo*f)} más la merma${porHarina?`. Sale ≈ ${kgTxt(masa)} de masa`:""}${piezas.length?`, ${piezas.join(", ")}`:""}.</small>`; };
-    $("#rk").value = RC.kg ?? String(Math.round(base)/1000);
+      const pinta=(id,xs,masa)=>{ if($(id)) $(id).innerHTML=masa>0?xs.map(u=>filaUnid(u,masa)).join(""):""; };
+      if(!(kg>0)){ $("#rkc").innerHTML=`<small>Escribe los kilos o toca un botón.</small>`; pinta("#rku1",propios,0); pinta("#rku2",ajenos,0); return; }
+      const f=$("#rk").value===kgReceta ? 1 : kg*1000/base, masa=c.rend*f;   // la receta tal cual: sin error de redondeo
+      $("#rkc").innerHTML=`${porHarina?`Salen ${kgTxt(masa)} de masa`:`${kgTxt(masa)} de masa`}<small>${porHarina?`Con ${kgTxt(base*f)} de harina`:"Lo que pesa la masa"}${c.ok?` · costo bruto ${clp(c.bruto*f)} (ingredientes ${clp(c.costo*f)} más la merma)`:""}.</small>`;
+      pinta("#rku1",propios,masa); pinta("#rku2",ajenos,masa); };
+    $("#rk").value = RC.kg ?? kgReceta;
     $("#rk").oninput=calc; $("#rk").onfocus=e=>e.target.select();
     $("#rkr").querySelectorAll("button").forEach(b=>b.onclick=()=>{ $("#rk").value=String(Math.round(op[b.dataset.k].kg*1000)/1000); calc(); });
     calc();
