@@ -161,6 +161,22 @@ main.ingreso .link{display:block;margin:8px auto 0;min-height:48px}
 .btn.sec{background:#fff;color:var(--c);border:2px solid var(--c)}
 .cuenta{margin:12px 0 0;padding:12px 14px;border-radius:12px;background:var(--c2);font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;text-wrap:pretty}
 .cuenta small{display:block;font-size:16px;font-weight:400;color:var(--g)}
+.sec{padding:0}
+.sec summary{display:flex;align-items:center;gap:12px;min-height:72px;padding:12px 16px;list-style:none;cursor:pointer}
+.sec summary::-webkit-details-marker{display:none}
+.sec summary>span{flex:1;min-width:0}
+.sec summary b{display:block;font-size:20px;line-height:1.25;color:var(--tx)}
+.sec summary small{display:block;font-size:16px;color:var(--g);text-wrap:pretty}
+.sec summary svg{flex:none;width:28px;height:28px;color:var(--c);transition:transform .2s}
+.sec[open] summary svg{transform:rotate(180deg)}
+.sec[open] summary{border-bottom:1px solid var(--b)}
+@media (prefers-reduced-motion:reduce){.sec summary svg{transition:none}}
+.sec .cuerpo{padding:4px 16px 16px}
+.sec .nota{margin:12px 0 0}
+.falta,.sec summary small.falta{color:var(--mal)}
+.linea{margin:0;font-size:18px;font-variant-numeric:tabular-nums}
+.item .unid,.item .cuesta{text-align:right}
+.item .unid small,.item .cuesta small{display:block;font-size:16px;font-weight:400;color:var(--g)}
 .item .usar{color:var(--c)}
 .item .unid{flex:none;font-size:24px;line-height:1.25;font-weight:700;font-variant-numeric:tabular-nums}
 </style>
@@ -1033,38 +1049,56 @@ function listaPrecios(t){
 }
 
 // Detalle de una receta: lo que cuesta, calculadora por harina y sus ingredientes.
+// Detalle de una receta. A primera vista solo lo esencial: harina, masa que sale y costo bruto. Lo demás
+// va en secciones plegables que empiezan cerradas (Unidades que salen, Ingredientes, Costos, Notas), para
+// no cargar la pantalla: se abren con un toque.
+const seccionRC=(id,tit,resumen,cuerpo,falta)=>`<details class="sec card" id="${id}"><summary><span><b>${tit}</b><small${falta?' class="falta"':""}>${resumen}</small></span>${ICO.abajo}</summary><div class="cuerpo">${cuerpo}</div></details>`;
+const listaNombres = xs => xs.length<=4 ? xs.join(", ") : `${xs.slice(0,3).join(", ")} y ${xs.length-3} más`;
 function vistaReceta(){
   const r=mapR().get(RC.id), comps=compsDe(r.id), c=cifras(r);
   const prods=S.productos.filter(p=>p.receta_id===r.id);
   const usaEn=S.recetas.filter(x=>x.activo!==false && compsDe(x.id).some(k=>k.subreceta_id===r.id));
   const base=c.harina>0 ? c.harina : c.rend, porHarina=c.harina>0;
   const tile=(v,t,cl="")=>`<div class="${cl}"><b>${v}</b><span>${t}</span></div>`;
-  const frase = !c.ok ? `<div class="msg err">${c.faltan.length?`Falta el precio de: <b>${esc(c.faltan.join(", "))}</b>. Sin ese precio no se puede calcular el costo de esta receta.`:"A esta receta le falta lo que rinde o sus ingredientes, así que no se puede calcular el costo."}</div>`
-    : `<p class="resumen">${porHarina?`Con <b>${kgTxt(c.harina)} de harina</b>, l`:"L"}os ingredientes de la receta cuestan <b>${clp(c.costo)}</b>. Sumando la merma (${pctTxt(c.merma)}), el costo bruto de producción es <b>${clp(c.bruto)}</b>: ${clp(c.bruto/c.rend*1000)} por kilo de masa${porHarina?` y ${clp(c.bruto/c.harina*1000)} por kilo de harina`:""}.</p>`;
-  // Unidades que salen: cada producto hecho con esta receta y, si es una masa base, los productos de las
-  // recetas que la llevan dentro (Cachito, Pan de completo…). Cada número supone que toda la masa se usa
-  // para ese producto. Se recalcula con los kilos de la calculadora.
+  // Unidades que salen: cada producto hecho con esta receta y, si es una masa con harina, los productos de
+  // las recetas que la llevan dentro (Cachito, Pan de completo…). Cada número supone que toda la masa se
+  // usa para ese producto. Se recalcula con los kilos de la calculadora.
   const conPeso=p=>p.tipo==="elaborado";
   const propios=prods.filter(conPeso).map(p=>({ p, gPor:1, cu:c.ok?c.bruto/c.rend:null }));
   // Solo masas con harina: un jarabe o un topping dentro de otra receta no da «unidades».
-  const ajenos=!porHarina ? [] : usaEn.flatMap(x=>{ const q=compsDe(x.id).filter(k=>k.subreceta_id===r.id).reduce((a,k)=>a+Number(k.cantidad),0), cx=cifras(x);
+  const ajenos=!porHarina ? [] : usaEn.flatMap(x=>{
+    const q=compsDe(x.id).filter(k=>k.subreceta_id===r.id).reduce((a,k)=>a+Number(k.cantidad),0), cx=cifras(x);
     return q>0 && cx.rend>0 ? S.productos.filter(p=>p.receta_id===x.id && conPeso(p)).map(p=>({ p, x, gPor:cx.rend/q, cu:cx.ok?cx.bruto/cx.rend:null })) : []; });
+  const detUnid=u=>{ const pu=Number(u.p.peso_unitario);
+    return [u.x?`va en ${esc(u.x.nombre)}`:"", u.p.unidad_venta==="g"?"se vende por kilo":pu>0?`${gramosTxt(pu)} cada uno`:"falta el peso por unidad"].filter(Boolean).join(" · "); };
+  // El número lleva debajo qué es («unidades», «kilos»), para que se entienda sin mirar nada más.
   const filaUnid=(u,masa)=>{ const g=masa*u.gPor, pu=Number(u.p.peso_unitario), porKilo=u.p.unidad_venta==="g";
-    const det=[u.x?`va en ${esc(u.x.nombre)}`:"", porKilo?"se vende por kilo":pu>0?`${gramosTxt(pu)} cada uno`:"falta el peso por unidad", u.cu!==null&&(porKilo||pu>0)?(porKilo?`${clp(u.cu*1000)} el kilo`:`${clp(u.cu*pu)} c/u`):""].filter(Boolean).join(" · ");
-    const n=porKilo?kgTxt(g):pu>0?Math.floor(g/pu).toLocaleString("es-CL"):"—";
-    return `<div class="item"><div>${esc(u.p.nombre)}<small>${det}</small></div><b class="unid">${n}</b></div>`; };
+    const [n,que]=porKilo?[numTxt(g/1000),"kilos"]:pu>0?[Math.floor(g/pu).toLocaleString("es-CL"),Math.floor(g/pu)===1?"unidad":"unidades"]:["—","sin peso"];
+    return `<div class="item"><div>${esc(u.p.nombre)}<small>${detUnid(u)}</small></div><b class="unid">${n}<small>${que}</small></b></div>`; };
+  const hayUnid=propios.length||ajenos.length;
+  const secUnid = base>0&&c.rend>0 ? seccionRC("su", hayUnid?"Unidades que salen":"Calcular otra cantidad",
+      hayUnid ? `${propios.length+ajenos.length} ${propios.length+ajenos.length===1?"producto":"productos"}: ${esc(listaNombres([...propios,...ajenos].map(u=>u.p.nombre)))}` : `Ajusta la receta a otros kilos ${porHarina?"de harina":"de masa"}`,
+      `<label for="rk">${porHarina?"Kilos de harina":"Kilos de masa"}</label><div class="conu"><input id="rk" type="number" inputmode="decimal" min="0" step="any" enterkeyhint="done"><span>kg</span></div>
+      <div class="rapidas" id="rkr"></div><div class="cuenta" id="rkc" aria-live="polite"></div>
+      ${propios.length?`${ajenos.length?`<h3 class="grupo">Productos de esta masa</h3>`:""}<p class="sub nota">Cada número es si toda la masa se usa para ese producto.</p><div id="rku1"></div>`:""}
+      ${ajenos.length?`<h3 class="grupo">Productos que llevan esta masa</h3><p class="sub nota">Cada número es si toda la masa se usa en esa receta.</p><div id="rku2"></div>`:""}`) : "";
+  const secIng = seccionRC("si","Ingredientes", comps.length?`${comps.length} ${comps.length===1?"ingrediente":"ingredientes"}`:"Todavía no tiene ingredientes",
+    `<p class="sub nota">${porHarina?`Para ${kgTxt(c.harina)} de harina.`:"Para la receta completa."} Toca un ingrediente para ver su precio.</p><div id="ril">${comps.map(filaIngrediente).join("")}</div>`);
+  const porUnidad=[...propios,...ajenos].filter(u=>u.cu!==null && (u.p.unidad_venta==="g"||Number(u.p.peso_unitario)>0))
+    .map(u=>`<div class="item"><div>${esc(u.p.nombre)}<small>${detUnid(u)}</small></div><b class="cuesta">${u.p.unidad_venta==="g"?`${clp(u.cu*1000)}<small>el kilo</small>`:`${clp(u.cu*Number(u.p.peso_unitario))}<small>cada uno</small>`}</b></div>`).join("");
+  const secCos = c.ok ? seccionRC("sc","Costos",porUnidad?"Ingredientes, merma y costo por unidad":"Ingredientes y merma",
+      `<div class="kpi costos">${tile(clp(c.costo),"Ingredientes")}${tile(clp(c.bruto),`Costo bruto, con merma (${pctTxt(c.merma)})`,"fuerte")}</div>
+      <p class="sub">${clp(c.bruto/c.rend*1000)} por kilo de masa${porHarina?` · ${clp(c.bruto/c.harina*1000)} por kilo de harina`:""}. Sin ganancia ni gastos fijos.</p>
+      ${porUnidad?`<h3 class="grupo">Costo por unidad</h3>${porUnidad}`:""}`)
+    : seccionRC("sc","Costos", c.faltan.length?`Falta el precio de: ${esc(listaNombres(c.faltan))}`:"Falta lo que rinde o sus ingredientes",
+      `<p class="sub">${c.faltan.length?`Sin el precio de ${esc(c.faltan.join(", "))} no se puede calcular el costo. Se cambia en «Precios de ingredientes».`:"Sin lo que rinde la receta o sus ingredientes no se puede calcular el costo."}</p>`, true);
   $("#main").innerHTML = `<button type="button" class="volver" id="rvv">${ICO_VOLVER}Todas las recetas</button>
-  <div class="card"><h2>${esc(r.nombre)}</h2><p class="sub">${r.tipo==="base"?"Masa o preparación base":"Receta"}${prods.length?` · se vende como ${esc(prods.map(p=>p.nombre).join(", "))}`:""}${usaEn.length?` · va dentro de ${esc(usaEn.map(x=>x.nombre).join(", "))}`:""}</p>
-  <div class="kpi costos">${porHarina?tile(kgTxt(c.harina),"Harina de la receta"):""}${tile(kgTxt(c.rend),"Masa que sale")}${c.ok?tile(clp(c.costo),"Costo de la receta (ingredientes)")+tile(clp(c.bruto),"Costo bruto total, con merma","fuerte"):""}</div>
-  ${frase}</div>
-  ${base>0&&c.rend>0?`<div class="card"><h2>${propios.length||ajenos.length?"Unidades que salen":porHarina?"Calcular con otra cantidad de harina":"Calcular con otra cantidad de masa"}</h2><p class="sub">Con la receta tal como está. Cambia los kilos ${porHarina?"de harina":"de masa"} para ver otra cantidad.</p>
-  <label for="rk">${porHarina?"Kilos de harina":"Kilos de masa"}</label><div class="conu"><input id="rk" type="number" inputmode="decimal" min="0" step="any" enterkeyhint="done"><span>kg</span></div>
-  <div class="rapidas" id="rkr"></div><div class="cuenta" id="rkc" aria-live="polite"></div>
-  ${propios.length?`<h3 class="grupo">Productos de esta masa</h3><p class="sub">Cada número es si toda la masa se usa para ese producto.</p><div id="rku1"></div>`:""}
-  ${ajenos.length?`<h3 class="grupo">Productos que llevan esta masa</h3><p class="sub">Cada número es si toda la masa se usa en esa receta.</p><div id="rku2"></div>`:""}</div>`:""}
-  <div class="card"><h2>Ingredientes</h2><p class="sub">${porHarina?`Para ${kgTxt(c.harina)} de harina.`:"Para la receta completa."} Cada precio sale de cómo se compra el ingrediente.</p><div id="ril">${comps.length?comps.map(filaIngrediente).join(""):`<p class="sub">Esta receta todavía no tiene ingredientes.</p>`}</div>
-  ${gestor()?`<button class="btn" id="red" type="button">Cambiar ingredientes y cantidades</button>`:avisoSoloVer}</div>
-  ${r.notas?`<div class="card"><h2>Notas</h2><p class="sub">${esc(r.notas)}</p></div>`:""}`;
+  <div class="card"><h2>${esc(r.nombre)}</h2>
+  <div class="kpi costos">${porHarina?tile(kgTxt(c.harina),"Harina"):""}${tile(kgTxt(c.rend),"Masa que sale")}</div>
+  <p class="linea">${c.ok?`Costo bruto: <b>${clp(c.bruto)}</b>`:`<span class="falta">Sin costo: falta un precio. Mira «Costos».</span>`}</p></div>
+  ${secUnid}${secIng}${secCos}
+  ${r.notas?seccionRC("sn","Notas","Apuntes sobre esta receta",`<p class="sub">${esc(r.notas)}</p>`):""}
+  ${gestor()?`<button class="btn" id="red" type="button">Cambiar ingredientes y cantidades</button>`:avisoSoloVer}`;
   $("#rvv").onclick=()=>irRC({ vista:"recetas", id:null });
   $("#ril").querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>irRC({ vista:"receta", id:b.dataset.r, kg:null }));
   $("#ril").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>irRC({ vista:"insumo", insumo:b.dataset.i, desde:"receta" }));
@@ -1078,7 +1112,9 @@ function vistaReceta(){
       const pinta=(id,xs,masa)=>{ if($(id)) $(id).innerHTML=masa>0?xs.map(u=>filaUnid(u,masa)).join(""):""; };
       if(!(kg>0)){ $("#rkc").innerHTML=`<small>Escribe los kilos o toca un botón.</small>`; pinta("#rku1",propios,0); pinta("#rku2",ajenos,0); return; }
       const f=$("#rk").value===kgReceta ? 1 : kg*1000/base, masa=c.rend*f;   // la receta tal cual: sin error de redondeo
-      $("#rkc").innerHTML=`${porHarina?`Salen ${kgTxt(masa)} de masa`:`${kgTxt(masa)} de masa`}<small>${porHarina?`Con ${kgTxt(base*f)} de harina`:"Lo que pesa la masa"}${c.ok?` · costo bruto ${clp(c.bruto*f)} (ingredientes ${clp(c.costo*f)} más la merma)`:""}.</small>`;
+      // Con productos, solo la masa; sin productos, también el costo de esos kilos (es lo único que calcula).
+      $("#rkc").innerHTML = porHarina ? `Salen ${kgTxt(masa)} de masa${f!==1?`<small>Con ${kgTxt(base*f)} de harina.</small>`:""}${!hayUnid&&c.ok?`<small>Costo bruto: ${clp(c.bruto*f)}.</small>`:""}`
+        : `${kgTxt(masa)} de masa${c.ok?`<small>Costo bruto: ${clp(c.bruto*f)}.</small>`:""}`;
       pinta("#rku1",propios,masa); pinta("#rku2",ajenos,masa); };
     $("#rk").value = RC.kg ?? kgReceta;
     $("#rk").oninput=calc; $("#rk").onfocus=e=>e.target.select();

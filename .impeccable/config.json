@@ -11,6 +11,15 @@
         ],
         "createdAt": "2026-12-08T04:28:04.993Z",
         "reason": "Documented brand background: DESIGN.md 'Pan del día' world names #f6efe6 'Miga'; the user chose that name and North Star during /impeccable document"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "previsualizacion/maqueta-receta.html"
+        ],
+        "createdAt": "2026-12-13T01:20:59.132Z",
+        "reason": "Maqueta que copia el CSS de index.html; #f6efe6 es el color de marca 'Miga' documentado en DESIGN.md (misma excepción ya registrada para index.html)"
       }
     ]
   }
