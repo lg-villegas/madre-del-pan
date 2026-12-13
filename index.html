@@ -1514,11 +1514,12 @@ function empezarEdicion(r){
 // Receta nueva: parte con la harina (1 kg) como base 100 % y merma de 10 %, que se pueden cambiar.
 // Se edita en la misma pantalla que una receta existente; nada se guarda hasta «Guardar receta».
 // Masas que se pueden elegir como base 100 % de una receta nueva. Cada una busca su receta por nombre
-// (la primera activa que calce), así un cambio de nombre en la base no rompe la lista.
+// (prefiere una activa; si solo hay una desactivada, igual la ofrece), así un cambio de nombre no rompe la lista.
 const MASAS_BASE=[["Masa integral",["masa integral","base de masa integral"]],["Masa salada (francés)",["masa salada","frances"]],
-  ["Masa de empaque",["masa de empaque"]],["Masa dulce",["masa dulce","pan dulce"]]];
+  ["Masa de empaque",["masa de empaque"]],["Masa dulce",["masa dulce"]]];
 function opcionesBase(){
-  const h=S.insumos.find(i=>norm(i.nombre)==="harina"), activas=S.recetas.filter(r=>r.activo!==false), ops=[];
+  const h=S.insumos.find(i=>norm(i.nombre)==="harina"), ops=[];
+  const activas=[...S.recetas].sort((x,y)=>(x.activo===false)-(y.activo===false));
   if(h) ops.push({ v:"h", etq:"Harina", insumo_id:h.id, subreceta_id:null });
   for(const [etq,noms] of MASAS_BASE){ for(const n of noms){ const r=activas.find(x=>norm(x.nombre)===norm(n));
     if(r){ ops.push({ v:r.id, etq, insumo_id:null, subreceta_id:r.id }); break; } } }
