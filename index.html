@@ -1006,6 +1006,8 @@ const CG = { boleta:null };     // boleta en revisión (sigue abierta si se camb
 function compras(){
   if(CG.boleta) return revisarBoleta();
   $("#main").innerHTML = `<div class="card"><h2>Leer una boleta</h2><p class="sub">Saca una foto de la boleta o sube el PDF que mandó el proveedor. La app anota cada producto con su monto y tú lo revisas antes de guardar.</p>
+  <label for="bcom">Comentario para la lectura <span class="opcional">(opcional)</span></label><textarea id="bcom" rows="2" maxlength="300" placeholder="Ej: Es de don Juan, puro queso llanero y queso de mano" aria-describedby="bcomi"></textarea>
+  <p class="ayuda" id="bcomi">Ayuda cuando la boleta no dice el proveedor o el producto.</p>
   <div class="row dos"><button class="btn" id="bfo" type="button">Sacar foto</button><button class="btn sec" id="bar" type="button">Subir foto o PDF</button></div>
   <input type="file" id="ffo" accept="image/*" capture="environment" hidden><input type="file" id="far" accept="image/*,application/pdf" hidden>
   <div id="bm" aria-live="polite"></div><div id="pend"></div></div>
@@ -1103,6 +1105,7 @@ async function subirBoleta(file){
       tipo=file.type; ext=tipo==="image/jpeg"?"jpg":tipo.split("/")[1]; }
   }
   if(blob.size>10*1024*1024){ botones(true); return msg("El archivo pesa más de 10 MB. Prueba con una foto de la boleta o un PDF más liviano."); }
+  const comentario=($("#bcom")?.value||"").trim().slice(0,300);
   const id=nuevoId(), fecha=hoy(), path=`${S.negocio}/${fecha}/${id}.${ext}`;
   let r;
   try{ r=await sb.storage.from("boletas").upload(path, blob, { contentType:tipo, upsert:false }); }catch(e){ r={ error:e }; }
@@ -1110,13 +1113,13 @@ async function subirBoleta(file){
   const { error } = await sb.from("facturas").insert({ id, negocio_id:S.negocio, fecha, foto_path:path });
   if(error){ sb.storage.from("boletas").remove([path]).catch(()=>{}); botones(true); return msg(`No se pudo guardar la boleta: ${motivo(error)}. Inténtalo de nuevo.`); }
   msg("Leyendo la boleta… puede tardar unos segundos.","");
-  await abrirBoleta({ id, fecha, foto_path:path }, true);
+  await abrirBoleta({ id, fecha, foto_path:path }, true, comentario);
 }
 
 // La función "leer-boleta" devuelve lo leído (y lo guarda, para no pagar dos veces la misma lectura).
-async function leerBoleta(id, releer=false){
+async function leerBoleta(id, releer=false, comentario=""){
   try{
-    const { data, error } = await sb.functions.invoke("leer-boleta",{ body:{ factura_id:id, releer } });
+    const { data, error } = await sb.functions.invoke("leer-boleta",{ body:comentario ? { factura_id:id, releer, comentario } : { factura_id:id, releer } });
     if(!error) return { datos:data?.datos||null };
     let cuerpo=null; try{ cuerpo=await error.context?.json(); }catch{}
     if(error.name==="FunctionsFetchError" && !cuerpo) return { error:"red" };
@@ -1141,13 +1144,13 @@ function lineasDe(datos){
       total:l.total ?? "", categoria:cats.includes(l.categoria)?l.categoria:catPorDefecto(mp?"materia_prima":"general",i), marca:l.marca||"", precio:false };
   });
 }
-async function abrirBoleta(f, recien=false){
+async function abrirBoleta(f, recien=false, comentario=""){
   await cargarAlias();
   let datos=null, aviso="";
   if(!recien){ const { data } = await sb.from("facturas").select("id,fecha,proveedor,numero,total,foto_path,datos_leidos,estado").eq("id",f.id).maybeSingle();
     if(!data || data.estado!=="pendiente"){ toast("Esa boleta ya no está pendiente."); return boletasPendientes(); }
     f=data; datos=data.datos_leidos; }
-  if(!datos){ const r=await leerBoleta(f.id); datos=r.datos; if(r.error) aviso=AVISO_LECTURA[r.error] || r.mensaje || "No se pudo leer la boleta. Anota los productos abajo."; }
+  if(!datos){ const r=await leerBoleta(f.id, false, comentario); datos=r.datos; if(r.error) aviso=AVISO_LECTURA[r.error] || r.mensaje || "No se pudo leer la boleta. Anota los productos abajo."; }
   if(datos && datos.es_boleta===false) aviso="Esto no parece una boleta ni una factura. Si lo es, anota los productos abajo; si no, descártala.";
   const lineas=lineasDe(datos);
   const fd=/^\d{4}-\d{2}-\d{2}$/.test(datos?.fecha||"")?datos.fecha:null;

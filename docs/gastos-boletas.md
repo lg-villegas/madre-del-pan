@@ -26,6 +26,8 @@ La pestaña **Compras / Gastos** recibe gastos de tres orígenes. Todos quedan e
 5. «Guardar gastos» llama a `confirmar_boleta`: guarda todas las líneas de una vez (si una está mala, no se guarda ninguna), marca la boleta como revisada y recuerda cómo escribe el proveedor cada ingrediente.
 6. Si la lectura no está activada o falla, se anotan las líneas a mano en la misma pantalla y la foto queda guardada igual. Las boletas sin terminar aparecen en «Boletas por revisar».
 
+Antes de subir la foto se puede escribir un comentario para la lectura (por ejemplo «es de don Juan, puro queso llanero»). Sirve cuando la boleta no dice el proveedor o el producto; la lectura lo usa para completar esos datos, pero no para inventar montos.
+
 ## Lo que falta para activarlo (pide un sí antes)
 
 Estado al 12 de diciembre de 2026: los pasos 1 y 2 ya están hechos, con el sí del dueño. Faltan el 3 y el 4.

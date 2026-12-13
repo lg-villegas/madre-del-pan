@@ -57,3 +57,11 @@ Deno.test("leerBoleta: una foto va como imagen; si el modelo se niega devuelve n
   const contenido = (ll.pedidos[0].messages[0].content as Anthropic.Beta.BetaContentBlockParam[]);
   assertEquals(contenido[0].type, "image");
 });
+
+Deno.test("leerBoleta: el comentario va junto al pedido de extraer los datos", async () => {
+  const ll = llamadorFalso(JSON.stringify({ es_boleta: true, proveedor: "Juan", numero: null, fecha: null, total: 5000, medio_pago: null, lineas: [], dudas: null }));
+  await leerBoleta({ llamador: ll, modelo: "m", bytes: new Uint8Array([1]), mime: "image/jpeg", ingredientes: ING, nota: "Es de don Juan" });
+  const texto = ((ll.pedidos[0].messages[0].content as Anthropic.Beta.BetaContentBlockParam[])[1] as { text: string }).text;
+  assertEquals(texto.includes("Comentario de quien envió la boleta: Es de don Juan"), true);
+  assertEquals(texto.includes("Extrae los datos de esta boleta."), true);
+});

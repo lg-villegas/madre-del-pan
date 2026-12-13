@@ -55,7 +55,7 @@ export function depsReales(): Deps {
     },
     leer: (o) => {
       if (!claude) throw new Error("Sin llave de Claude");
-      return leerBoleta({ llamador: claude, modelo, bytes: o.bytes, mime: o.mime, ingredientes: o.ingredientes });
+      return leerBoleta({ llamador: claude, modelo, bytes: o.bytes, mime: o.mime, ingredientes: o.ingredientes, nota: o.nota });
     },
   };
 }

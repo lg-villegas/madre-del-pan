@@ -9,6 +9,7 @@ const LEIDO: DatosBoleta = { es_boleta: true, proveedor: "Quesería", numero: "9
 function deps(o: { factura?: FacturaLeida | null; sesion?: boolean; llave?: boolean; leidas?: number; leer?: () => Promise<DatosBoleta | null> } = {}) {
   const guardadas: { id: string; d: DatosBoleta }[] = [];
   let lecturas = 0;
+  const notas: (string | undefined)[] = [];
   const f = o.factura === undefined ? { id: FID, negocio_id: NEG, foto_path: `${NEG}/2026-12-12/a.jpg`, datos_leidos: null, estado: "pendiente" } : o.factura;
   const d: Deps = {
     hayLlave: o.llave ?? true,
@@ -20,9 +21,9 @@ function deps(o: { factura?: FacturaLeida | null; sesion?: boolean; llave?: bool
     }),
     guardarLectura: (id, datos) => { guardadas.push({ id, d: datos }); return Promise.resolve(); },
     lecturasDelMes: () => Promise.resolve(o.leidas ?? 0),
-    leer: () => { lecturas++; return o.leer ? o.leer() : Promise.resolve(LEIDO); },
+    leer: (p) => { lecturas++; notas.push(p.nota); return o.leer ? o.leer() : Promise.resolve(LEIDO); },
   };
-  return { d, guardadas, lecturas: () => lecturas };
+  return { d, guardadas, notas, lecturas: () => lecturas };
 }
 const pedir = (cuerpo: unknown) => new Request("http://x/leer-boleta", { method: "POST", headers: { Authorization: "Bearer t" }, body: JSON.stringify(cuerpo) });
 
@@ -73,4 +74,16 @@ Deno.test("si Claude falla o no entiende, no guarda nada", async () => {
 Deno.test("responde a la consulta previa del navegador (CORS)", async () => {
   const r = await manejar(new Request("http://x", { method: "OPTIONS" }), deps().d);
   assertEquals(r.status, 200);
+});
+
+Deno.test("el comentario de la app llega a la lectura, recortado", async () => {
+  const x = deps();
+  await manejar(pedir({ factura_id: FID, comentario: "  Es de don Juan, puro queso llanero  " }), x.d);
+  assertEquals(x.notas, ["Es de don Juan, puro queso llanero"]);
+  const y = deps();
+  await manejar(pedir({ factura_id: FID, comentario: "a".repeat(500) }), y.d);
+  assertEquals(y.notas[0]?.length, 300);
+  const z = deps();
+  await manejar(pedir({ factura_id: FID, comentario: 42 }), z.d);
+  assertEquals(z.notas, [undefined]);
 });
