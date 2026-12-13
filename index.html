@@ -41,6 +41,8 @@ label{display:block;font-size:16px;font-weight:600;color:var(--tx);margin:16px 0
 input,select,textarea{width:100%;padding:12px;border:1px solid var(--b);border-radius:10px;font:inherit;color:var(--tx);background:#fff}
 input[type=number]{font-variant-numeric:tabular-nums}
 ::placeholder{color:var(--ph);opacity:1}
+/* Buscadores: fondo dorado suave, borde café y lupa, para que se vean como un campo para escribir. */
+input[type=search],input.buscar{-webkit-appearance:none;appearance:none;padding-left:46px;border:2px solid var(--c);background-color:#fdf3e1;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237a4a21' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5 21 21'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:14px center;background-size:22px 22px}
 .row{display:flex;flex-wrap:wrap;column-gap:12px}.row>*{flex:1 1 150px;min-width:0}
 .btn{width:100%;margin-top:18px;padding:15px;border:0;border-radius:12px;background:var(--c);color:#fff;font-size:18px;font-weight:700}
 .btn:disabled{opacity:.5}
@@ -778,7 +780,7 @@ function ventas(){
 // la lista completa, y avisa a la pantalla (alCambiar) para que limpie lo que dependía del producto.
 const selectorHTML = aria => `<label for="p" id="plb">Producto</label>
   <div class="elegido" id="pe" hidden><b id="pen"></b><button type="button" id="pc">Cambiar</button></div>
-  <div id="pb"><input id="p" type="search" placeholder="Escribe parte del nombre" autocomplete="off" enterkeyhint="search" aria-controls="pl" aria-expanded="false">
+  <div id="pb"><input id="p" type="search" placeholder="Busca el producto" autocomplete="off" enterkeyhint="search" aria-controls="pl" aria-expanded="false">
   <div class="plista" id="pl" role="group" aria-label="${aria}" hidden></div></div>`;
 // Despliega o recoge la lista de productos (si la pantalla actual tiene selector).
 function abrirLista(si){ const l=$("#pl"); if(!l) return; l.hidden=!si; $("#p")?.setAttribute("aria-expanded",String(si)); }
@@ -1020,7 +1022,7 @@ function compras(){
   <div id="bm" aria-live="polite"></div><div id="pend"></div></div>
   <form class="card" id="fg" novalidate><h2>Anotar a mano</h2>${insOpts()}
   <fieldset class="pagos"><legend>Tipo</legend>${chipHTML("tp","materia_prima","Materia prima",1)}${chipHTML("tp","general","Gasto general")}</fieldset>
-  <label for="c" id="cl">Qué se compró</label><input id="c" list="dli" autocomplete="off" maxlength="120" placeholder="Ej: Harina, Queso gauda" enterkeyhint="next" aria-describedby="ci">
+  <label for="c" id="cl">Qué se compró</label><input id="c" class="buscar" list="dli" autocomplete="off" maxlength="120" placeholder="Ej: Harina, Queso gauda" enterkeyhint="next" aria-describedby="ci">
   <p class="ayuda" id="ci"></p>
   <div class="row"><div><label for="q">Cantidad</label><input id="q" type="number" inputmode="decimal" min="0" step="any" value="1"></div><div id="uw"><label for="u">Unidad</label><select id="u"></select></div></div>
   <label for="t">Total pagado</label><div class="pesa"><span aria-hidden="true">$</span><input id="t" type="number" inputmode="numeric" min="0" step="1" enterkeyhint="done" aria-describedby="pi"></div>
