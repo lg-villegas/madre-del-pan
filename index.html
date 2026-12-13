@@ -130,6 +130,17 @@ body.escribiendo .fijo{bottom:0}
 .bp li span{overflow-wrap:anywhere}.bp li small{grid-column:2;text-align:right;color:var(--g);font-size:14px}
 .bpr:disabled{cursor:default;opacity:1}
 #rsout h3,#rsgen h3{margin:12px 0 8px;font-size:16px}
+/* Punto de equilibrio */
+.pe-volver{margin:0 0 12px}
+.pe-ir{margin:0 0 12px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.pe-ir small{font-size:15px;font-weight:400;color:var(--g)}
+.pe-modo span{flex-direction:column}.pe-modo small{font-size:14px;font-weight:400;color:var(--g)}
+.bt.pe-ok i{background:var(--ok)}.bt.pe-falta i{background:var(--oro)}
+.pe-fila{cursor:default}
+.bl small.pe-n{display:block;font-size:14px;font-weight:400;color:var(--g)}
+.pe-res{margin:4px 0 12px;font-size:18px;font-weight:700;text-wrap:pretty}
+.pe-res.ok{color:var(--ok)}.pe-res.falta{color:var(--mal)}
+.pe-det .ayuda{margin:0 0 8px}
 .msg{padding:12px 14px;border-radius:10px;margin:12px 0;font-size:16px}
 .msg.err{background:#fbe9e7;color:var(--mal)}.msg.ok{background:#e6f4ea;color:var(--ok)}
 #toast{position:fixed;left:50%;bottom:calc(var(--nav) + 16px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);text-align:center;background:var(--tx);color:#fff;font-size:18px;padding:12px 20px;border-radius:999px;opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s;pointer-events:none;z-index:9;text-wrap:pretty}
@@ -455,7 +466,8 @@ const MAS = [["recetario","Recetario","Recetas, ingredientes y lo que cuestan"],
 function tabsVisibles(){ return TABS.filter(t=>t[0]!=="resumen"||gestor()); }
 function masVisibles(){ return MAS.filter(t=>(t[0]!=="importar"||gestor())&&(t[0]!=="equipo"||S.rol==="dueno")); }
 function barra(){
-  const b=t=>`<button data-t="${t[0]}" class="${S.tab===t[0]?"on":""}"${S.tab===t[0]?' aria-current="page"':""}>${CORTO[t[0]]||t[1]}</button>`;
+  const on=t=>S.tab===t[0]||(S.tab==="equilibrio"&&t[0]==="produccion");
+  const b=t=>`<button data-t="${t[0]}" class="${on(t)?"on":""}"${on(t)?' aria-current="page"':""}>${CORTO[t[0]]||t[1]}</button>`;
   return `<nav class="tabs" aria-label="Secciones">${tabsVisibles().map(b).join("")}</nav>`;
 }
 function irA(t){ if(t==="recetario") Object.assign(RC,{ vista:"recetas", id:null, insumo:null, ed:null }); S.tab=t; appView(); window.scrollTo(0,0); }
@@ -489,7 +501,7 @@ function appView(){
   pintarCola();
   document.querySelectorAll("nav.tabs button[data-t]").forEach(b=>b.onclick=()=>irA(b.dataset.t));
   const bm=$("#bmas"); if(bm) bm.onclick=abrirMas;
-  ({ventas,produccion,mermas,compras,resumen,recetario,importar,equipo})[S.tab]();
+  ({ventas,produccion,mermas,compras,resumen,recetario,importar,equipo,equilibrio})[S.tab]();
 }
 const insOpts = () => `<datalist id="dli">${S.insumos.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>`;
 function findProd(txt){ const n=norm(txt); return S.productos.find(p=>norm(p.nombre)===n); }
@@ -836,7 +848,7 @@ function selectorProducto(todos, alElegir, alCambiar){
 // Se registra en unidades. Buscador (la lista se despliega al tocarlo), −/+ y múltiplos rápidos, y antes
 // de guardar: gramos de masa y costo aproximado de materia prima según la receta.
 function produccion(){
-  $("#main").innerHTML = `<form class="card" id="fpr" novalidate><h2>Producción del día</h2><p class="sub">Lo que se horneó o preparó, en unidades.</p>
+  $("#main").innerHTML = `${gestor()?`<button type="button" class="btn sec pe-ir" id="bpe">Punto de equilibrio<small>¿La producción alcanza para cubrir los gastos fijos?</small></button>`:""}<form class="card" id="fpr" novalidate><h2>Producción del día</h2><p class="sub">Lo que se horneó o preparó, en unidades.</p>
   ${selectorHTML("Todos los productos que se elaboran")}
   <label for="q" id="ql">Cantidad (unidades)</label>
   <div class="cant"><button type="button" class="ico" id="qm" aria-label="Restar">${ICO.menos}</button><input id="q" type="number" inputmode="numeric" min="0" step="1" placeholder="0" enterkeyhint="done"><button type="button" class="ico" id="qp" aria-label="Sumar">${ICO.mas}</button></div>
@@ -860,6 +872,7 @@ function produccion(){
   const mover=d=>{ const q=parseFloat($("#q").value)||0; $("#q").value=Math.max(1,q+d); aviso(); };
   $("#qm").onclick=()=>mover(-1); $("#qp").onclick=()=>mover(1);
   rapidas();
+  if($("#bpe")) $("#bpe").onclick=()=>irA("equilibrio");
   $("#fpr").onsubmit=e=>{
     e.preventDefault();
     const p=prod(), q=parseFloat($("#q").value);
@@ -1429,6 +1442,135 @@ async function pintarRS(){
   out.querySelectorAll(".bpr").forEach(x=>x.onclick=()=>{ RS.prod=x.dataset.id; RS.verTodos=false; pintarRS(); $("#rsout").scrollIntoView({ block:"start" }); });
   if($("#rsvt")) $("#rsvt").onclick=()=>{ RS.verTodos=true; pintarRS(); };
   if($("#rstodos")) $("#rstodos").onclick=()=>{ RS.prod=""; pintarRS(); };
+}
+// ---------- punto de equilibrio (botón en Producción, solo dueño y encargado) ----------
+// Gastos fijos del mes ÷ días de trabajo del mes = lo que cada día tiene que cubrir.
+// Margen de un día = precio de venta − materia prima. Se mira de dos formas:
+//  · Producción: si todo lo producido ese día se vendiera a precio de venta (precio de hoy del producto).
+//  · Ventas: lo que de verdad se vendió, con el costo guardado en cada venta.
+// También por semana (lunes a domingo), contando solo los días que tienen registros.
+// Y una referencia: cuánto de cada producto hay que vender al día, con la mezcla de ventas de los últimos 30 días.
+const PE = { modo:"produccion", per:"mes", n:0, fijos:null, precios:null, cache:new Map(), verTodos:false };
+const PE_PER = [["semana","Esta semana"],["7","Últimos 7 días"],["mes","Este mes"],["mesant","Mes pasado"]];
+const peDias = () => { const v=parseInt(localStorage.getItem("pe_dias"),10); return v>=1&&v<=31?v:26; };
+function rangoPE(){ const h=hoy(), d=new Date();
+  switch(PE.per){
+    case "semana": return [masDias(h,-((d.getDay()+6)%7)),h];
+    case "7": return [masDias(h,-6),h];
+    case "mesant": return [isoD(new Date(d.getFullYear(),d.getMonth()-1,1)), isoD(new Date(d.getFullYear(),d.getMonth(),0))];
+    default: return [isoD(new Date(d.getFullYear(),d.getMonth(),1)),h]; } }
+async function filasPE(tabla,cols,a,b){
+  const k=`${tabla}|${a}|${b}`; if(PE.cache.has(k)) return PE.cache.get(k);
+  const todo=[];
+  for(let n=0;n<50;n++){
+    const { data, error } = await sb.from(tabla).select(cols).gte("fecha",a).lte("fecha",b).order("fecha").range(n*1000,n*1000+999);
+    if(error) throw error; todo.push(...(data||[])); if(!data || data.length<1000) break; }
+  PE.cache.set(k,todo); return todo; }
+async function datosPE(){
+  if(!PE.fijos){ const { data, error } = await sb.from("costos_fijos").select("concepto,monto_mensual,notas").eq("activo",true).order("monto_mensual",{ascending:false});
+    if(error) throw error; PE.fijos=data||[]; }
+  if(!PE.precios){ const { data, error } = await sb.from("productos").select("id,nombre,precio_venta,unidad_venta,peso_unitario");
+    if(error) throw error; PE.precios=new Map((data||[]).map(p=>[p.id,p])); } }
+// Precio de venta de una unidad producida (la producción se registra en unidades).
+function precioUnidadPE(p){ if(!p) return null; const pv=Number(p.precio_venta);
+  if(!(pv>0)) return null;
+  if(p.unidad_venta==="g"){ const pu=Number(p.peso_unitario); return pu>0 ? pv*pu : null; }
+  return pv; }
+// Suma un día (o varios) de filas: venta, costo, margen y detalle por producto.
+function sumarPE(filas, modo){
+  const t={ venta:0, costo:0, n:filas.length, sinPrecio:0, sinCosto:0 }, prod=new Map();
+  for(const f of filas){ const p=PE.precios.get(f.producto_id), q=Number(f.cantidad)||0;
+    let v, c;
+    if(modo==="produccion"){ const pu=precioUnidadPE(p); v=pu===null?null:pu*q; c=f.costo_total==null?null:Number(f.costo_total); }
+    else { v=Number(f.total)||0; c=f.costo_unitario==null?null:Number(f.costo_unitario)*q; }
+    if(v===null) t.sinPrecio++; if(c===null) t.sinCosto++;
+    // Sin precio no se cuenta ni la venta ni el costo, para no restar un costo sin su venta.
+    const vv=v===null?0:v, cc=v===null||c===null?0:c;
+    t.venta+=vv; t.costo+=cc;
+    const id=f.producto_id;
+    if(!prod.has(id)) prod.set(id,{ id, nombre:p?.nombre||"Producto que ya no está", unidad:modo==="ventas"&&p?.unidad_venta==="g"?"g":"unidad", q:0, venta:0, costo:0, sinPrecio:v===null });
+    const x=prod.get(id); x.q+=q; x.venta+=vv; x.costo+=cc; }
+  t.margen=t.venta-t.costo;
+  return { t, prod:[...prod.values()].sort((x,y)=>(y.venta-y.costo)-(x.venta-x.costo)) }; }
+const fijoMes = () => PE.fijos.reduce((a,f)=>a+(Number(f.monto_mensual)||0),0);
+const fijoDia = () => fijoMes()/peDias();
+const barraPE = (pct) => `<span class="bt ${pct>=100?"pe-ok":"pe-falta"}" aria-hidden="true"><i style="width:${Math.max(pct>0?2:0,Math.min(100,pct)).toFixed(1)}%"></i></span>`;
+const pctPE = (m,need) => need>0 ? Math.round(m/need*100) : 0;
+const difPE = (m,need) => m>=need ? `sobran ${clp(m-need)}` : `faltan ${clp(need-m)}`;
+async function equilibrio(){
+  const per=PE_PER.map(([v,t])=>`<label><input type="radio" name="peper" value="${v}"${PE.per===v?" checked":""}><span>${t}</span></label>`).join("");
+  $("#main").innerHTML = `<button type="button" class="btn sec pe-volver" id="pevol">Volver a Producción</button>
+  <div class="card"><h2>Punto de equilibrio</h2><p class="sub">¿Alcanza para cubrir los gastos fijos del día? Margen = precio de venta menos materia prima.</p>
+  <fieldset class="pagos modo pe-modo"><legend class="vh">Medir con</legend><label><input type="radio" name="pemodo" value="produccion"${PE.modo==="produccion"?" checked":""}><span>Producción<small>si se vende toda</small></span></label><label><input type="radio" name="pemodo" value="ventas"${PE.modo==="ventas"?" checked":""}><span>Ventas<small>lo que se vendió</small></span></label></fieldset>
+  <fieldset class="pagos per"><legend>Periodo</legend>${per}</fieldset></div>
+  <div id="peout" aria-live="polite"><p class="sub card">Cargando…</p></div>`;
+  $("#pevol").onclick=()=>irA("produccion");
+  document.querySelectorAll("input[name=pemodo]").forEach(x=>x.onchange=()=>{ PE.modo=x.value; pintarPE(); });
+  document.querySelectorAll("input[name=peper]").forEach(x=>x.onchange=()=>{ PE.per=x.value; pintarPE(); });
+  pintarPE();
+}
+async function pintarPE(){
+  const yo=++PE.n, [a,b]=rangoPE(), out=$("#peout"); if(!out) return;
+  const modo=PE.modo, cols = modo==="produccion" ? "fecha,producto_id,cantidad,costo_total" : "fecha,producto_id,cantidad,total,costo_unitario";
+  const h=hoy(), a30=masDias(h,-29);
+  let filas, ref, prodP;
+  try{ await datosPE();
+    [filas, ref, prodP] = await Promise.all([ filasPE(modo,cols,a,b), filasPE("ventas","fecha,producto_id,cantidad,total,costo_unitario",a30,h),
+      modo==="ventas" ? filasPE("produccion","fecha,producto_id,cantidad,costo_total",a,b) : Promise.resolve(null) ]); }
+  catch(e){ if(yo===PE.n) out.innerHTML=`<div class="msg err">No se pudo leer: ${esc(motivo(e))}. Revisa la señal y vuelve a elegir el periodo.</div>`; return; }
+  if(yo!==PE.n || !$("#peout")) return;
+  const fd=fijoDia(), fm=fijoMes(), dias=peDias();
+  const tit = modo==="produccion" ? "Producción vendida completa" : "Ventas reales";
+  const perTxt=`Del ${diaTxt(a)} al ${diaTxt(b)}`;
+  // Días con registros, del más nuevo al más antiguo.
+  const porDia=new Map(); for(const f of filas){ if(!porDia.has(f.fecha)) porDia.set(f.fecha,[]); porDia.get(f.fecha).push(f); }
+  const ds=[...porDia.keys()].sort().reverse().map(fecha=>({ fecha, ...sumarPE(porDia.get(fecha),modo) }));
+  const prodDia=new Map(); if(prodP){ for(const f of prodP){ prodDia.set(f.fecha,(prodDia.get(f.fecha)||[]).concat(f)); } }
+  const kp=(v,txt)=>`<div><b>${v}</b><span>${txt}</span></div>`;
+  let html="";
+  if(!ds.length) html+=`<div class="card"><h2>${tit}</h2><p class="sub">${perTxt}: no hay ${modo==="produccion"?"producción":"ventas"} registrada.</p></div>`;
+  else {
+    const tm=ds.reduce((x,d)=>x+d.t.margen,0), tv=ds.reduce((x,d)=>x+d.t.venta,0), need=fd*ds.length, ok=ds.filter(d=>d.t.margen>=fd).length;
+    const sinP=ds.reduce((x,d)=>x+d.t.sinPrecio,0), sinC=ds.reduce((x,d)=>x+d.t.sinCosto,0);
+    html+=`<div class="card"><h2>${tit}</h2><p class="sub">${perTxt} · ${ds.length} ${ds.length===1?"día":"días"} con registros</p>
+    <p class="pe-res ${tm>=need?"ok":"falta"}">${tm>=need?"Cubre los gastos fijos":"No alcanza a cubrir los gastos fijos"}: ${difPE(tm,need)}.</p>
+    <div class="kpi">${kp(clp(tm),"Margen en total")}${kp(clp(need),`Gastos fijos de ${ds.length} ${ds.length===1?"día":"días"}`)}${kp(`${ok} de ${ds.length}`,"Días que cubrieron")}${kp(clp(tv),modo==="produccion"?"Venta si se vende todo":"Vendido")}</div>
+    ${sinP||sinC?`<p class="ayuda">${[sinP?`${sinP} ${sinP===1?"registro":"registros"} sin precio de venta no se cuentan`:"", sinC?`${sinC} sin costo se cuentan sin materia prima`:""].filter(Boolean).join(" y ")}.</p>`:""}</div>`;
+    // Por semana (lunes a domingo).
+    const sem=new Map(); for(const d of ds){ const dt=fechaD(d.fecha), l0=masDias(d.fecha,-((dt.getDay()+6)%7)), lun=l0<a?a:l0; if(!sem.has(lun)) sem.set(lun,[]); sem.get(lun).push(d); }
+    if(ds.length>1) html+=`<div class="card"><h2>Por semana</h2><p class="sub">Si un día no alcanza, otro de la misma semana puede compensar. Cuenta solo los días con registros.</p>${[...sem.entries()].map(([lun,dd])=>{
+      const m=dd.reduce((x,d)=>x+d.t.margen,0), nd=fd*dd.length, p=pctPE(m,nd);
+      return `<div class="bpr pe-fila"><span class="bl">Semana del ${esc(diaTxt(lun).replace(/^\S+ /,""))}<small class="pe-n">${dd.length} ${dd.length===1?"día":"días"}</small></span>${barraPE(p)}<b>${p}%</b><small>${difPE(m,nd)}</small></div>`; }).join("")}</div>`;
+    // Por día, con el detalle de productos.
+    html+=`<div class="card"><h2>Por día</h2><p class="sub">Cada día tiene que cubrir ${clp(fd)}. La barra llena es el punto de equilibrio. Toca un día para ver sus productos.</p>${ds.map(d=>{
+      const p=pctPE(d.t.margen,fd), k=d.t.margen>0?fd/d.t.margen:null;
+      let extra="";
+      if(modo==="produccion" && k && k>1) extra=`<p class="ayuda">Con esta misma mezcla, para cubrir el día había que producir y vender ${clp(d.t.venta*k)}, o sea ${k>=2?`${k.toLocaleString("es-CL",{maximumFractionDigits:1})} veces lo que se produjo`:`${Math.round((k-1)*100)}% más de cada producto`}.</p>`;
+      if(modo==="produccion" && !k && d.t.n) extra=`<p class="ayuda">El margen de este día no es positivo.</p>`;
+      if(modo==="ventas" && prodDia.has(d.fecha)){ const pr=sumarPE(prodDia.get(d.fecha),"produccion").t; if(pr.venta>0) extra=`<p class="ayuda">Ese día se produjo para vender ${clp(pr.venta)} y se vendió ${clp(d.t.venta)} (${Math.round(d.t.venta/pr.venta*100)}%).</p>`; }
+      const lista=d.prod.map(x=>{ const falta = modo==="produccion" && k && k>1 && !x.sinPrecio ? ` · para cubrir: ${cantTxt(Math.ceil(x.q*k),"unidad")}` : "";
+        return `<li><span>${esc(x.nombre)}</span><b>${cantTxt(x.q,x.unidad)}</b><small>${x.sinPrecio?"sin precio de venta":`venta ${clp(x.venta)} · margen ${clp(x.venta-x.costo)}`}${falta}</small></li>`; }).join("");
+      return `<details class="bd"><summary><span class="bl">${esc(diaLargo(d.fecha))}<small class="pe-n">margen ${clp(d.t.margen)}</small></span>${barraPE(p)}<b>${p}%</b><small>${difPE(d.t.margen,fd)}</small></summary><div class="pe-det">${extra}<ul class="bp">${lista}</ul></div></details>`; }).join("")}</div>`;
+  }
+  // Referencia: cantidades para el equilibrio diario con la mezcla de ventas de los últimos 30 días.
+  { const r=sumarPE(ref,"ventas"), dr=new Set(ref.map(f=>f.fecha)).size;
+    if(dr && r.t.venta>0 && r.t.margen>0){
+      const ratio=r.t.margen/r.t.venta, peV=fd/ratio, k=fd/(r.t.margen/dr);
+      const ps=r.prod.filter(x=>x.q>0).sort((x,y)=>y.venta-x.venta), ver=PE.verTodos||ps.length<=12;
+      html+=`<div class="card"><h2>Lo que hay que vender cada día</h2><p class="sub">Para quedar en cero, con la mezcla de ventas de los últimos 30 días (${dr} ${dr===1?"día":"días"} con ventas).</p>
+      <div class="kpi">${kp(clp(peV),"Ventas al día para el equilibrio")}${kp(clp(r.t.venta/dr),"Se vende hoy en promedio al día")}</div>
+      <p class="ayuda">De cada $100 que se venden quedan $${Math.round(ratio*100)} de margen para los gastos fijos.</p>
+      <ul class="bp pe-ref">${(ver?ps:ps.slice(0,10)).map(x=>`<li><span>${esc(x.nombre)}</span><b>${cantTxt(x.unidad==="g"?Math.round(x.q/dr*k):Math.ceil(x.q/dr*k),x.unidad)}</b><small>hoy se venden ${cantTxt(x.unidad==="g"?Math.round(x.q/dr):Math.round(x.q/dr*10)/10,x.unidad)} al día</small></li>`).join("")}</ul>
+      ${ver?"":`<button type="button" class="btn sec" id="pevt">Ver los ${ps.length} productos</button>`}</div>`; } }
+  // Cómo se calcula: gastos fijos y días de trabajo.
+  html+=`<details class="card opc" id="pecfg"><summary><span>Gastos fijos y días de trabajo<small>${clp(fm)} al mes ÷ ${dias} días = ${clp(fd)} por día</small></span>${ICO.abajo}</summary>
+    <label for="pedias">Días de trabajo al mes</label><input id="pedias" type="number" inputmode="numeric" min="1" max="31" step="1" value="${dias}">
+    <p class="ayuda">Se guarda en este teléfono.</p>
+    <ul class="bp">${PE.fijos.map(f=>`<li><span>${esc(f.concepto)}</span><b>${clp(f.monto_mensual)}</b>${f.notas?`<small>${esc(f.notas)}</small>`:""}</li>`).join("")}<li><span><b>Total al mes</b></span><b>${clp(fm)}</b></li></ul></details>`;
+  out.innerHTML=html;
+  if($("#pevt")) $("#pevt").onclick=()=>{ PE.verTodos=true; pintarPE(); };
+  $("#pedias").onchange=()=>{ const v=parseInt($("#pedias").value,10); if(!(v>=1&&v<=31)) return toast("Escribe un número de días entre 1 y 31.");
+    localStorage.setItem("pe_dias",String(v)); pintarPE().then(()=>{ const c=$("#pecfg"); if(c) c.open=true; }); };
 }
 // ---------- recetario (en «Más») ----------
 // Las recetas con sus ingredientes y lo que cuestan hoy. El precio de cada ingrediente sale de cómo se
