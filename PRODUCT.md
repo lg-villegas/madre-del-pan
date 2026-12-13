@@ -39,7 +39,7 @@ This is Madre del Pan's own internal tool, built only for this bakery and its te
 
 - **Stack:** a single `index.html` with inline CSS and JS, no build step. Supabase handles auth (email and password) and data, with row-level security. Hosted on GitHub Pages.
 - **Data model:** team members (`miembros`) each have a role. Staff join by an invitation to their email, and the invitation is claimed automatically on first sign-in. Products (`productos`) and ingredients (`insumos`) are kept as lists.
-- **Built today:** screens for Ventas, Producción, Mermas, Compras / Gastos, Resumen (encargado and dueño only), Importar (encargado and dueño only) and Equipo (dueño only). Logging is by screen only.
+- **Built today:** screens for Ventas, Producción, Mermas, Compras / Gastos and Resumen (encargado and dueño only) in the bottom bar; under "Más": Recetario (everyone sees it, encargado and dueño can change recipes and ingredient prices), Importar (encargado and dueño only) and Equipo (dueño only). Logging is by screen only.
 - **Required, not built yet:**
   - Voice logging for sales, production, waste and purchases.
   - An inventory view.
