@@ -1001,7 +1001,7 @@ const avisoSoloVer = `<p class="sub">Para cambiar recetas o precios, pídeselo a
 // Lista de recetas o de precios de ingredientes, con buscador.
 function vistaListas(){
   const precios=RC.vista==="precios";
-  $("#main").innerHTML = `<div class="card"><h2>Recetario</h2><p class="sub">Las recetas de la panadería y lo que cuestan hoy sus ingredientes, según el precio al que se compra cada uno.</p>
+  $("#main").innerHTML = `<div class="card"><h2>Recetario</h2><p class="sub">${precios?"Toca un ingrediente para ver su precio.":"Toca una receta para verla."}</p>
   <fieldset class="pagos modo"><legend class="vh">Qué ver</legend><label><input type="radio" name="rv" value="recetas"${precios?"":" checked"}><span>Recetas</span></label><label><input type="radio" name="rv" value="precios"${precios?" checked":""}><span>Precios de ingredientes</span></label></fieldset>
   <label for="rb">${precios?"Buscar ingrediente":"Buscar receta"}</label><input id="rb" type="search" placeholder="Escribe parte del nombre" autocomplete="off" enterkeyhint="search" value="${esc(precios?RC.buscaIns:RC.busca)}">
   <div id="rl" aria-live="polite"></div></div>`;
@@ -1012,14 +1012,13 @@ function vistaListas(){
     $("#rl").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>irRC({ vista:"insumo", insumo:b.dataset.i, desde:"precios" })); };
   $("#rb").oninput=pintarL; pintarL();
 }
-function filaRC(attr, titulo, detalle, falta){ return `<button type="button" class="rfila" ${attr}><span><b>${titulo}</b><small${falta?' class="falta"':""}>${detalle}</small></span>${ICO.abajo}</button>`; }
+// Fila tocable: el nombre y, si hace falta, una línea corta debajo.
+function filaRC(attr, titulo, detalle, falta){ return `<button type="button" class="rfila" ${attr}><span><b>${titulo}</b>${detalle?`<small${falta?' class="falta"':""}>${detalle}</small>`:""}</span>${ICO.abajo}</button>`; }
 function listaRecetas(t){
   const rs=S.recetas.filter(r=>r.activo!==false && (!t || norm(r.nombre).includes(t)));
   if(!rs.length) return `<p class="sub">${t?`No hay ninguna receta con «${esc($("#rb").value.trim())}». Prueba con otra parte del nombre.`:"Todavía no hay recetas guardadas."}</p>`;
-  const fila=r=>{ const c=cifras(r);
-    const det = !c.ok ? (c.faltan.length?`Falta el precio de: ${esc(c.faltan.join(", "))}`:"Receta incompleta: falta lo que rinde o sus ingredientes")
-      : `${c.harina>0?`${kgTxt(c.harina)} de harina · `:""}costo bruto ${clp(c.bruto)}`;
-    return filaRC(`data-r="${r.id}"`, esc(r.nombre), det, !c.ok); };
+  // Lista limpia: solo el nombre. Los números se ven al entrar a la receta.
+  const fila=r=>filaRC(`data-r="${r.id}"`, esc(r.nombre));
   const grupo=(tit,xs)=>xs.length?`<h3 class="grupo">${tit}</h3>${xs.map(fila).join("")}`:"";
   return grupo("Panes y productos", rs.filter(r=>r.tipo!=="base")) + grupo("Masas y preparaciones base", rs.filter(r=>r.tipo==="base"));
 }
@@ -1027,8 +1026,9 @@ function usosDe(insumoId){ const ids=new Set(S.componentes.filter(c=>c.insumo_id
 function listaPrecios(t){
   const is=S.insumos.filter(i=>!t || norm(i.nombre).includes(t));
   if(!is.length) return `<p class="sub">No hay ningún ingrediente con «${esc($("#rb").value.trim())}». Prueba con otra parte del nombre.</p>`;
-  return `<p class="sub">Toca un ingrediente para ver sus últimas compras${gestor()?" o cambiar su precio":""}.</p>` + is.map(i=>{ const n=usosDe(i.id).length;
-    return filaRC(`data-i="${i.id}"`, esc(i.nombre), `${esc(compraTxt(i))} → ${esc(precioTxt(i))}${n?` · en ${n} ${n===1?"receta":"recetas"}`:""}`, costoIns(i)===null); }).join("");
+  // Lista limpia: el nombre y en cuántas recetas se usa. El precio se ve al entrar.
+  return is.map(i=>{ const n=usosDe(i.id).length;
+    return filaRC(`data-i="${i.id}"`, esc(i.nombre), n?`Se usa en ${n} ${n===1?"receta":"recetas"}`:"No se usa en ninguna receta"); }).join("");
 }
 
 // Detalle de una receta: lo que cuesta, calculadora por harina y sus ingredientes.
