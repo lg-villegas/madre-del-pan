@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Gastos con lectura de boletas (Compras / Gastos en la app)
--- PROPUESTA: no está aplicada en la base. Se aplica solo cuando el dueño diga.
+-- Aplicada en la base el 12 de diciembre de 2026, con el sí del dueño.
 -- ============================================================================
 -- Qué hace
 -- --------
@@ -39,20 +39,28 @@ on conflict (id) do update
   set file_size_limit = excluded.file_size_limit,
       allowed_mime_types = excluded.allowed_mime_types;
 
+-- El id de la panadería es la primera carpeta del archivo. Si no es un id válido,
+-- devuelve null (y entonces nadie tiene permiso), en vez de dar error.
+create or replace function privado.carpeta_negocio(p_name text) returns uuid
+language sql stable set search_path to '' as $$
+  select case when (storage.foldername(p_name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+              then ((storage.foldername(p_name))[1])::uuid end
+$$;
+
 -- Ver: todo el equipo de esa panadería (la carpeta empieza con el id del negocio).
 drop policy if exists boletas_ver on storage.objects;
 create policy boletas_ver on storage.objects for select
-  using (bucket_id = 'boletas' and privado.es_miembro(((storage.foldername(name))[1])::uuid));
+  using (bucket_id = 'boletas' and privado.es_miembro(privado.carpeta_negocio(name)));
 
 -- Subir: todo el equipo, solo dentro de la carpeta de su panadería.
 drop policy if exists boletas_subir on storage.objects;
 create policy boletas_subir on storage.objects for insert
-  with check (bucket_id = 'boletas' and privado.es_miembro(((storage.foldername(name))[1])::uuid));
+  with check (bucket_id = 'boletas' and privado.es_miembro(privado.carpeta_negocio(name)));
 
 -- Borrar fotos: solo dueño/a o encargado/a.
 drop policy if exists boletas_borrar on storage.objects;
 create policy boletas_borrar on storage.objects for delete
-  using (bucket_id = 'boletas' and privado.es_gestor(((storage.foldername(name))[1])::uuid));
+  using (bucket_id = 'boletas' and privado.es_gestor(privado.carpeta_negocio(name)));
 
 -- ---------- reconocer el ingrediente de una línea ----------
 -- Primero por cómo lo escribió antes algún proveedor (alias), después por el nombre

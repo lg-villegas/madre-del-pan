@@ -28,8 +28,10 @@ La pestaña **Compras / Gastos** recibe gastos de tres orígenes. Todos quedan e
 
 ## Lo que falta para activarlo (pide un sí antes)
 
-1. **Aplicar la migración** `supabase/migrations/20261213010000_gastos_boletas.sql` al proyecto de Supabase. Crea la carpeta privada `boletas` con sus permisos y las funciones `confirmar_boleta`, `descartar_boleta` y `registrar_boleta_automatica`. No cambia ni borra datos existentes. Se puede aplicar dos veces sin error.
-2. **Publicar la función** `supabase/functions/leer-boleta` (lleva `_shared/boletas.ts`).
+Estado al 12 de diciembre de 2026: los pasos 1 y 2 ya están hechos, con el sí del dueño. Faltan el 3 y el 4.
+
+1. ✓ **Aplicar la migración** `supabase/migrations/20261213010000_gastos_boletas.sql` al proyecto de Supabase. Crea la carpeta privada `boletas` con sus permisos y las funciones `confirmar_boleta`, `descartar_boleta` y `registrar_boleta_automatica`. No cambia ni borra datos existentes. Se puede aplicar dos veces sin error.
+2. ✓ **Publicar la función** `supabase/functions/leer-boleta` (lleva `_shared/boletas.ts`).
 3. **Clave de Claude:** crear una cuenta en la consola de Claude (platform.claude.com), cargar crédito prepago y crear una clave. Guardarla **solo** como secreto de Supabase (Edge Functions → Secrets) con el nombre `ANTHROPIC_API_KEY`. **Nunca en el repositorio**, que es público.
    - Opcionales: `BOLETAS_MODELO` (por defecto `claude-sonnet-5-5`) y `BOLETAS_TOPE_MES` (por defecto 300 lecturas al mes, para no gastar de más).
 4. **Publicar la app** (unir la rama a `main` para GitHub Pages).
