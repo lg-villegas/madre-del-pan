@@ -119,6 +119,7 @@ body.escribiendo .fijo{bottom:0}
 .pagos.per span{min-height:48px}
 .bd,.bpr{display:block;width:100%;border-top:1px solid var(--b)}
 .bd:first-of-type{border-top:0}
+.bpr.fija{cursor:default}
 .bd summary,.bpr{display:grid;grid-template-columns:minmax(84px,34%) 1fr auto;grid-template-areas:"l b v" "l b s";align-items:center;column-gap:10px;padding:10px 0;min-height:56px;cursor:pointer;list-style:none;font-variant-numeric:tabular-nums;text-align:left;background:none;border-left:0;border-right:0;border-bottom:0;color:var(--tx);font:inherit}
 .bd summary::-webkit-details-marker{display:none}
 .bl{grid-area:l;font-size:16px;font-weight:600;overflow-wrap:anywhere}
@@ -1568,7 +1569,7 @@ async function datosStock(){
     leer("compras","fecha,producto_id,cantidad,created_at",q=>q.eq("destino","stock").not("producto_id","is",null)),
     leer("inventario_salidas","fecha,producto_id,cantidad_producto,created_at",q=>q.not("producto_id","is",null)) ]);
   const porProd=(fs,campo="cantidad")=>{ const m=new Map(); for(const f of fs){ if(!m.has(f.producto_id)) m.set(f.producto_id,[]); m.get(f.producto_id).push({ ...f, q:Number(f[campo])||0 }); } return m; };
-  const M={ pro:porProd(pro), ven:porProd(ven), mer:porProd(mer), com:porProd(com), tra:porProd(tra,"cantidad_producto") };
+  const M={ pro:porProd(pro.map(f=>({ ...f, cantidad:prodEnVenta(S.productos.find(p=>p.id===f.producto_id),Number(f.cantidad)||0)??0 }))), ven:porProd(ven), mer:porProd(mer), com:porProd(com), tra:porProd(tra,"cantidad_producto") };
   return S.productos.map(p=>{ const c=ult.get(p.id)||null, h=hoy();
     // Con cierre: lo posterior al cierre. Sin cierre: solo lo de hoy, para mostrarlo.
     const sum=k=>(M[k].get(p.id)||[]).filter(f=>c ? despuesDe(f,c) : f.fecha===h).reduce((s,f)=>s+f.q,0);
@@ -1752,11 +1753,12 @@ function pintarCategorias(){
 // Gastos va aparte (pintarGastos): se agrupa por categoría, no por producto.
 const RS = { sec:"ventas", per:"7", desde:"", hasta:"", prod:"", medida:{}, cache:new Map(), nombres:null, n:0 };
 const SECC = {
-  ventas:     { tit:"Ventas",     tabla:"ventas",     cols:"fecha,producto_id,cantidad,total,costo_unitario",       din:"total",       verbo:"vendido",   dinTxt:"Vendido",          medida:"dinero" },
+  ventas:     { tit:"Ventas",     tabla:"ventas",     cols:"fecha,producto_id,cantidad,total,costo_unitario,created_at", din:"total",       verbo:"vendido",   dinTxt:"Vendido",          medida:"dinero" },
   produccion: { tit:"Producción", tabla:"produccion", cols:"fecha,producto_id,cantidad,costo_total",                din:"costo_total", verbo:"producido", dinTxt:"Costo de materia prima", medida:"cantidad" },
   mermas:     { tit:"Merma",      tabla:"mermas",     cols:"fecha,producto_id,producto_texto,cantidad,costo_total", din:"costo_total", verbo:"perdido",   dinTxt:"Pérdida aprox.",   medida:"cantidad" },
   gastos:     { tit:"Gastos",     tabla:"compras",    cols:"fecha,tipo,concepto,categoria,cantidad,total",           din:"total",       verbo:"gastado",   dinTxt:"Gastado",          medida:"dinero" },
-  cruces:     { tit:"Cruces",     tabla:null } };
+  cruces:     { tit:"Cruces",     tabla:null },
+  analisis:   { tit:"Análisis",   tabla:null } };
 const PERIODOS = [["hoy","Hoy"],["ayer","Ayer"],["5","Últimos 5 días"],["7","Últimos 7 días"],["semana","Esta semana"],["mes","Este mes"],["trim","Este trimestre"],["sem","Este semestre"],["anio","Este año"],["otro","Elegir fechas"]];
 const isoD = x => x.toLocaleDateString("sv");
 const fechaD = t => { const [a,m,d]=t.split("-").map(Number); return new Date(a,m-1,d); };
@@ -1892,6 +1894,91 @@ async function pintarCruces(yo,a,b,out){
       return `<details class="bd"><summary><span class="bl">${esc(v.txt)}</span>${c.cubre===null?barraRS(0):barraPE(c.cubre)}<b>${c.n?clp(c.venta):"—"}</b><small>${c.n?[c.cubre===null?"":`cubre ${c.cubre}%`, c.venta>0&&c.merma?`merma ${pctVenta(c.merma,c.venta)}%`:""].filter(Boolean).join(" · ")||"vendido":"Sin ventas"}</small></summary>${lista}</details>`; }).join("")}</div>`; }
   out.innerHTML=html;
 }
+// ---------- análisis en el Resumen (M6) ----------
+// Rentabilidad, productos, operación y comparación con periodos anteriores, todo con lo que ya se anota.
+// La producción se anota en unidades: en los productos que se venden por gramo se pasa a gramos con el
+// peso por unidad. Las ventas se anotan por producto, no por boleta, así que no hay ticket promedio.
+const prodEnVenta = (p,q) => p?.unidad_venta==="g" ? (Number(p.peso_unitario)>0 ? q*Number(p.peso_unitario) : null) : q;
+function periodoAntes(a,b){ const n=diasEntre(a,b); return [masDias(a,-n), masDias(a,-1)]; }
+function anioAntes(t){ const d=fechaD(t), x=new Date(d.getFullYear()-1,d.getMonth(),d.getDate()); if(x.getMonth()!==d.getMonth()) x.setDate(0); return isoD(x); }
+const cambioTxt = (ahora,antes) => !(antes>0) ? null : Math.round((ahora-antes)/antes*100);
+const DIAS_SEM = ["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado","Domingo"];
+function analizar(ven, mer, gas, pro, N){
+  const pe=sumarPE(ven,"ventas").t, g=sumarGastos(gas), merma=mer.reduce((s,f)=>s+(Number(f.costo_total)||0),0);
+  const sueldos=gas.filter(f=>catGasto(f)==="Servicio humano").reduce((s,f)=>s+(Number(f.total)||0),0);
+  const fijos=fijoDia()*pe.dias, utilidad=pe.margen-merma-fijos;
+  // Por producto: vendido, costo, margen, y cuánto se produjo y se perdió (en la unidad de venta).
+  const P=new Map(), de=id=>{ if(!P.has(id)){ const p=N.get(id); P.set(id,{ id, nombre:p?.nombre||"Producto que ya no está", unidad:p?.unidad_venta==="g"?"g":"unidad", q:0, venta:0, costo:0, prod:0, prodSin:false, merQ:0, merma:0 }); } return P.get(id); };
+  for(const f of ven){ const x=de(f.producto_id), q=Number(f.cantidad)||0; x.q+=q; x.venta+=Number(f.total)||0; x.costo+=f.costo_unitario==null?0:Number(f.costo_unitario)*q; }
+  for(const f of pro){ const x=de(f.producto_id), q=prodEnVenta(N.get(f.producto_id),Number(f.cantidad)||0); if(q===null) x.prodSin=true; else x.prod+=q; }
+  for(const f of mer){ if(!f.producto_id) continue; const x=de(f.producto_id); x.merQ+=Number(f.cantidad)||0; x.merma+=Number(f.costo_total)||0; }
+  const prods=[...P.values()].map(x=>({ ...x, margen:x.venta-x.costo, mpct:x.venta>0?Math.round((x.venta-x.costo)/x.venta*100):null })).sort((x,y)=>y.venta-x.venta);
+  // Pareto: cuántos productos hacen el 80% de lo vendido; y cuánto pesan los 3 que más venden.
+  const vend=prods.filter(x=>x.venta>0); let acum=0, n80=0; for(const x of vend){ if(acum>=pe.venta*0.8) break; acum+=x.venta; n80++; }
+  const top3=vend.slice(0,3).reduce((s,x)=>s+x.venta,0);
+  // Por día de la semana (promedio por cada vez que ese día cae en el periodo) y por hora en que se anotó.
+  const sem=DIAS_SEM.map(t=>({ txt:t, venta:0, dias:new Set() })), hora=new Map();
+  for(const f of ven){ const i=(fechaD(f.fecha).getDay()+6)%7, v=Number(f.total)||0; sem[i].venta+=v; sem[i].dias.add(f.fecha);
+    if(f.created_at){ const h=new Date(f.created_at).getHours(); hora.set(h,(hora.get(h)||0)+v); } }
+  return { venta:pe.venta, costo:pe.costo, margen:pe.margen, mpct:pe.venta>0?Math.round(pe.margen/pe.venta*100):null, dias:pe.dias, n:pe.n,
+    sinCosto:ven.filter(f=>f.costo_unitario==null).length, merma, fijos, utilidad, sueldos, insumos:g.mp, gastos:g.din, flujo:pe.venta-g.din,
+    prods, n80, nVend:vend.length, top3, sem, hora:[...hora].sort((x,y)=>x[0]-y[0]) };
+}
+// Productos que se vendieron bastante menos que en el periodo anterior (30% o más menos).
+function bajanSalida(ahora, antes){ const m=new Map(ahora.prods.map(x=>[x.id,x]));
+  return antes.prods.filter(x=>x.venta>0).map(x=>({ x, ya:m.get(x.id)?.venta||0 })).filter(o=>o.ya<=o.x.venta*0.7)
+    .map(o=>({ nombre:o.x.nombre, antes:o.x.venta, ahora:o.ya, cambio:cambioTxt(o.ya,o.x.venta) })).sort((p,q)=>q.antes-p.antes); }
+async function pintarAnalisis(yo,a,b,out){
+  const [a0,b0]=periodoAntes(a,b), [a1,b1]=[anioAntes(a),anioAntes(b)];
+  if(!RS.cache.has(`ventas|${a}|${b}`)) out.innerHTML=`<p class="sub card">Cargando…</p>`;
+  let ven, mer, gas, pro, ven0, mer0, gas0, pro0, ven1, N;
+  try{ [ven, mer, gas, pro, ven0, mer0, gas0, pro0, ven1, N] = await Promise.all([filasRS("ventas",a,b), filasRS("mermas",a,b), filasRS("gastos",a,b), filasRS("produccion",a,b),
+      filasRS("ventas",a0,b0), filasRS("mermas",a0,b0), filasRS("gastos",a0,b0), filasRS("produccion",a0,b0), filasRS("ventas",a1,b1), nombresRS(), datosPE()]); }
+  catch(e){ if(yo===RS.n) out.innerHTML=`<div class="msg err">No se pudieron leer los datos: ${esc(motivo(e))}. Revisa la señal y vuelve a elegir el periodo.</div>`; return; }
+  if(yo!==RS.n || !$("#rsout")) return;
+  const perTxt = a===b ? diaLargo(a).toLowerCase().replace(/^(\D{3}) /,"el $1 ") : `del ${diaTxt(a)} al ${diaTxt(b)}`, nd=diasEntre(a,b);
+  const x=analizar(ven,mer,gas,pro,N), y=analizar(ven0,mer0,gas0,pro0,N), z=analizar(ven1,[],[],[],N);
+  if(!x.n && !mer.length && !gas.length){ out.innerHTML=`<div class="card"><h2>Análisis</h2><p class="sub">No hay ventas, merma ni gastos anotados ${perTxt}.</p></div>`; return; }
+  const kp=(v,txt)=>`<div><b>${v}</b><span>${txt}</span></div>`, fila=(t,v,s)=>`<li><span>${t}</span><b>${v}</b>${s?`<small>${s}</small>`:""}</li>`;
+  const cv=cambioTxt(x.venta,y.venta), sg=c=>c===null?"":c>0?`+${c}%`:`${c}%`;
+  const antesTxt = nd===1 ? "el día anterior" : `los ${nd} días anteriores`;
+  let html=`<div class="card"><h2>Análisis</h2><p class="sub">${perTxt[0].toUpperCase()+perTxt.slice(1)}${nd>1?` · ${nd} días`:""}${x.dias?` · ${x.dias} ${x.dias===1?"día":"días"} con ventas`:""}</p>
+  <div class="kpi">${kp(clp(x.venta),"Vendido")}${kp(x.mpct===null?"—":`${x.mpct}%`,"Margen bruto")}${kp(clp(x.utilidad),"Utilidad aprox.")}${kp(cv===null?"—":sg(cv),`Vendido vs. ${antesTxt}`)}</div>
+  ${x.sinCosto?`<p class="ayuda">${x.sinCosto===1?"1 venta no tiene":`${x.sinCosto} ventas no tienen`} costo de materia prima, así que el margen sale algo más alto de lo real.</p>`:""}</div>`;
+  // Rentabilidad
+  html+=`<div class="card"><h2>Rentabilidad</h2><p class="sub">Lo que queda de lo vendido después de cada costo.</p><ul class="bp">
+  ${fila("Vendido",clp(x.venta))}${fila("Materia prima de lo vendido",clp(x.costo),sobreVenta(x.costo,x.venta))}${fila("Margen bruto",clp(x.margen),sobreVenta(x.margen,x.venta))}
+  ${fila("Merma (a costo)",clp(x.merma),sobreVenta(x.merma,x.venta))}${fila(`Gastos fijos (${x.dias} ${x.dias===1?"día":"días"})`,clp(x.fijos),x.fijos>0?`${clp(fijoDia())} por día`:"no hay gastos fijos anotados")}
+  ${fila("Utilidad aprox.",clp(x.utilidad),sobreVenta(x.utilidad,x.venta))}</ul>
+  <h3>Lo que salió en el periodo</h3><ul class="bp">${fila("Compras de materia prima",clp(x.insumos),sobreVenta(x.insumos,x.venta))}${fila("Sueldos pagados",clp(x.sueldos),sobreVenta(x.sueldos,x.venta))}
+  ${fila("Entró menos salió",clp(x.flujo),`vendido menos ${clp(x.gastos)} en compras y gastos`)}</ul>
+  <p class="ayuda">La utilidad es aproximada: usa los gastos fijos por día de venta, como Punto de equilibrio. Los sueldos pagados son los gastos con categoría Servicio humano.</p></div>`;
+  // Comparación con antes
+  const comp=(t,ah,an,fmt=clp)=>`<li><span>${t}</span><b>${fmt(ah)}</b><small>antes ${fmt(an)}${cambioTxt(ah,an)===null?"":` · ${sg(cambioTxt(ah,an))}`}</small></li>`;
+  html+=`<div class="card"><h2>Comparado con antes</h2><p class="sub">Este periodo contra ${antesTxt} (${diaTxt(a0)} al ${diaTxt(b0)}).</p><ul class="bp">
+  ${comp("Vendido",x.venta,y.venta)}${comp("Margen bruto",x.margen,y.margen)}${comp("Merma (a costo)",x.merma,y.merma)}${comp("Utilidad aprox.",x.utilidad,y.utilidad)}
+  ${comp("Días con ventas",x.dias,y.dias,String)}${comp("Vendido por día con ventas",x.dias?x.venta/x.dias:0,y.dias?y.venta/y.dias:0)}</ul>
+  ${z.n?`<h3>Mismo periodo del año pasado</h3><ul class="bp">${comp("Vendido",x.venta,z.venta)}</ul>`:`<p class="ayuda">Todavía no hay ventas anotadas del mismo periodo del año pasado para comparar.</p>`}</div>`;
+  // Productos: Pareto, volumen vs. margen y detalle
+  if(x.prods.length){ const mx=x.prods[0]?.venta||1, prom=x.mpct;
+    const flojo=p=>p.venta>=x.venta*0.05 && p.mpct!==null && prom!==null && p.mpct<prom-15;
+    html+=`<div class="card"><h2>Productos</h2><p class="sub">${x.nVend?`${x.n80} de ${x.nVend} ${x.nVend===1?"producto hace":"productos hacen"} el 80% de lo vendido. Los 3 que más venden son el ${pctVenta(x.top3,x.venta)}%.`:"Sin ventas en el periodo."}</p>
+    ${x.prods.slice(0,20).map(p=>{ const u=p.unidad;
+      const lista=`<ul class="bp">${fila("Vendido",clp(p.venta),cantTxt(redondo3(p.q),u))}${fila("Margen",clp(p.margen),p.mpct===null?"":`${p.mpct}% de su venta`)}
+        ${p.prod||p.prodSin?fila("Producido",p.prodSin&&!p.prod?"—":cantTxt(redondo3(p.prod),u),p.prodSin?"falta el peso por unidad para pasarlo a gramos":p.q&&p.prod?`se vendió el ${Math.round(p.q/p.prod*100)}%`:""):""}
+        ${p.merQ?fila("Merma",cantTxt(redondo3(p.merQ),u),clp(p.merma)):""}</ul>${flojo(p)?`<p class="ayuda">Vende bastante pero deja menos margen que el promedio (${prom}%).</p>`:""}`;
+      return `<details class="bd"><summary><span class="bl">${esc(p.nombre)}</span>${barraRS(p.venta/mx*100,"ventas")}<b>${p.venta?clp(p.venta):"—"}</b><small>${[p.venta?`${pctVenta(p.venta,x.venta)}% del total`:"sin ventas", p.mpct===null?"":`margen ${p.mpct}%`].filter(Boolean).join(" · ")}</small></summary>${lista}</details>`; }).join("")}
+    ${x.prods.length>20?`<p class="ayuda">Se muestran los 20 con más ventas de ${x.prods.length}.</p>`:""}</div>`;
+    const baja=bajanSalida(x,y);
+    if(baja.length) html+=`<div class="card"><h2>Se venden menos</h2><p class="sub">Productos que vendieron 30% o menos que ${antesTxt}.</p><ul class="bp">${baja.slice(0,10).map(o=>fila(esc(o.nombre),clp(o.ahora),`antes ${clp(o.antes)} · ${sg(o.cambio)}`)).join("")}</ul></div>`; }
+  // Operación: días de la semana y horas
+  if(x.n){ const sem=x.sem.map(d=>({ ...d, prom:d.dias.size?d.venta/d.dias.size:0 })), ms=Math.max(...sem.map(d=>d.prom),0)||1;
+    html+=`<div class="card"><h2>Por día de la semana</h2><p class="sub">Lo vendido en promedio cada vez que tocó ese día.</p>${sem.map(d=>`<div class="bpr fija"><span class="bl">${d.txt}</span>${barraRS(d.prom/ms*100,"ventas")}<b>${d.dias.size?clp(d.prom):"—"}</b><small>${d.dias.size?`${d.dias.size} ${d.dias.size===1?"día":"días"}`:"sin ventas"}</small></div>`).join("")}</div>`;
+    if(x.hora.length){ const mh=Math.max(...x.hora.map(h=>h[1]))||1;
+      html+=`<div class="card"><h2>Por hora</h2><p class="sub">Según la hora en que se anotó cada venta. Si se anotan al final del día, esta parte no dice mucho.</p>${x.hora.map(([h,v])=>`<div class="bpr fija"><span class="bl">${String(h).padStart(2,"0")}:00 a ${String(h+1).padStart(2,"0")}:00</span>${barraRS(v/mh*100,"ventas")}<b>${clp(v)}</b><small>${pctVenta(v,x.venta)}%</small></div>`).join("")}</div>`; } }
+  html+=`<p class="ayuda card">Todavía no se puede mostrar: ticket promedio (las ventas se anotan por producto, no por boleta), rotación del inventario (falta el valor del inventario), ventas por hora trabajada (faltan las horas) y retorno de la inversión (falta el monto invertido). La estacionalidad se verá cuando haya más de un año de datos.</p>`;
+  out.innerHTML=html;
+}
 async function resumen(){
   const per=PERIODOS.map(([v,t])=>`<label><input type="radio" name="rsper" value="${v}"${RS.per===v?" checked":""}><span>${t}</span></label>`).join("");
   $("#main").innerHTML = `<div class="card"><h2>Resumen</h2>
@@ -1924,9 +2011,10 @@ async function generalRS(){
   fill("#k1",h.data); fill("#k2",m.data); }
 async function pintarRS(){
   const yo=++RS.n, c=SECC[RS.sec], [a,b]=rangoRS(), out=$("#rsout"); if(!out) return;
-  $("#rsprod").hidden = RS.sec==="gastos" || RS.sec==="cruces";
+  $("#rsprod").hidden = RS.sec==="gastos" || RS.sec==="cruces" || RS.sec==="analisis";
   if(RS.sec==="gastos") return pintarGastos(yo,a,b,out);
   if(RS.sec==="cruces") return pintarCruces(yo,a,b,out);
+  if(RS.sec==="analisis") return pintarAnalisis(yo,a,b,out);
   const med=RS.medida[RS.sec]||c.medida; document.querySelectorAll("input[name=rsm]").forEach(x=>x.checked=x.value===med);
   if(!RS.cache.has(`${RS.sec}|${a}|${b}`)) out.innerHTML=`<p class="sub card">Cargando…</p>`;
   let filas, N;

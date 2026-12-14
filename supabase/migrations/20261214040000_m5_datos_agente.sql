@@ -34,8 +34,13 @@ create or replace view agente.productos as
   select id as producto_id, negocio_id, nombre, categoria, tipo, unidad_venta, precio_venta, activo from public.productos;
 
 -- Todo movimiento de un producto, con su signo para el stock: historial por producto.
+-- La producción se anota en unidades: en los productos que se venden por gramo se pasa a gramos con el
+-- peso por unidad (sin peso, no se cuenta), igual que la app.
 create or replace view agente.movimientos as
-  select negocio_id, fecha, created_at as momento, producto_id, 'produccion'::text as tipo, cantidad, 1 as signo from public.produccion
+  select r.negocio_id, r.fecha, r.created_at as momento, r.producto_id, 'produccion'::text as tipo,
+    case when p.unidad_venta = 'g' then r.cantidad * nullif(p.peso_unitario, 0) else r.cantidad end as cantidad, 1 as signo
+  from public.produccion r join public.productos p on p.id = r.producto_id
+  where p.unidad_venta <> 'g' or coalesce(p.peso_unitario, 0) > 0
   union all select negocio_id, fecha, created_at, producto_id, 'venta', cantidad, -1 from public.ventas where producto_id is not null
   union all select negocio_id, fecha, created_at, producto_id, 'merma', cantidad, -1 from public.mermas where producto_id is not null
   union all select negocio_id, fecha, created_at, producto_id, 'compra', cantidad, 1 from public.compras where destino = 'stock' and producto_id is not null
@@ -46,7 +51,7 @@ create or replace view agente.ventas_dia as
   from public.ventas v left join public.productos p on p.id = v.producto_id group by 1,2,3,4,5;
 
 create or replace view agente.produccion_dia as
-  select r.negocio_id, r.fecha, r.producto_id, p.nombre, p.unidad_venta, sum(r.cantidad) as cantidad, sum(r.costo_total) as costo_total
+  select r.negocio_id, r.fecha, r.producto_id, p.nombre, p.unidad_venta, sum(r.cantidad) as unidades_producidas, sum(r.costo_total) as costo_total
   from public.produccion r left join public.productos p on p.id = r.producto_id group by 1,2,3,4,5;
 
 -- Lo que debería haber ahora, igual que la pantalla Stock: último cierre + entradas − salidas posteriores.
