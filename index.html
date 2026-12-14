@@ -113,6 +113,8 @@ body.escribiendo .fijo{bottom:0}
 .kpi b{display:block;font-size:24px;line-height:1.25;font-variant-numeric:tabular-nums}.kpi span{font-size:16px;color:var(--g)}
 /* Resumen: barras */
 .pagos.tres{grid-template-columns:repeat(3,1fr)}
+.pagos.cuatro{grid-template-columns:repeat(2,1fr)}
+.bt.gastos i{background:var(--tx)}
 .pagos.per span{min-height:48px}
 .bd,.bpr{display:block;width:100%;border-top:1px solid var(--b)}
 .bd:first-of-type{border-top:0}
@@ -1346,13 +1348,14 @@ async function guardarBoleta(){
 // ---------- resumen ----------
 // Ventas, Producción y Merma de un periodo: totales, barras por día (o por semana o mes si el periodo es
 // largo) y por producto. Se puede mirar un solo producto. Lee las filas del periodo y suma aquí mismo.
-// Gastos/costos queda para después (va por insumos comprados, no por productos).
+// Gastos va aparte (pintarGastos): se agrupa por categoría, no por producto.
 const RS = { sec:"ventas", per:"7", desde:"", hasta:"", prod:"", medida:{}, cache:new Map(), nombres:null, n:0 };
 const SECC = {
   ventas:     { tit:"Ventas",     tabla:"ventas",     cols:"fecha,producto_id,cantidad,total",                      din:"total",       verbo:"vendido",   dinTxt:"Vendido",          medida:"dinero" },
   produccion: { tit:"Producción", tabla:"produccion", cols:"fecha,producto_id,cantidad,costo_total",                din:"costo_total", verbo:"producido", dinTxt:"Costo de materia prima", medida:"cantidad" },
-  mermas:     { tit:"Merma",      tabla:"mermas",     cols:"fecha,producto_id,producto_texto,cantidad,costo_total", din:"costo_total", verbo:"perdido",   dinTxt:"Pérdida aprox.",   medida:"cantidad" } };
-const PERIODOS = [["hoy","Hoy"],["ayer","Ayer"],["5","Últimos 5 días"],["7","Últimos 7 días"],["semana","Esta semana"],["mes","Este mes"],["anio","Este año"],["otro","Elegir fechas"]];
+  mermas:     { tit:"Merma",      tabla:"mermas",     cols:"fecha,producto_id,producto_texto,cantidad,costo_total", din:"costo_total", verbo:"perdido",   dinTxt:"Pérdida aprox.",   medida:"cantidad" },
+  gastos:     { tit:"Gastos",     tabla:"compras",    cols:"fecha,tipo,concepto,categoria,cantidad,total",           din:"total",       verbo:"gastado",   dinTxt:"Gastado",          medida:"dinero" } };
+const PERIODOS = [["hoy","Hoy"],["ayer","Ayer"],["5","Últimos 5 días"],["7","Últimos 7 días"],["semana","Esta semana"],["mes","Este mes"],["trim","Este trimestre"],["sem","Este semestre"],["anio","Este año"],["otro","Elegir fechas"]];
 const isoD = x => x.toLocaleDateString("sv");
 const fechaD = t => { const [a,m,d]=t.split("-").map(Number); return new Date(a,m-1,d); };
 const masDias = (t,n) => { const x=fechaD(t); x.setDate(x.getDate()+n); return isoD(x); };
@@ -1364,6 +1367,8 @@ function rangoRS(){ const h=hoy(), d=new Date();
     case "7": return [masDias(h,-6),h];
     case "semana": return [masDias(h,-((d.getDay()+6)%7)),h];
     case "mes": return [isoD(new Date(d.getFullYear(),d.getMonth(),1)),h];
+    case "trim": return [isoD(new Date(d.getFullYear(),Math.floor(d.getMonth()/3)*3,1)),h];
+    case "sem": return [isoD(new Date(d.getFullYear(),d.getMonth()<6?0:6,1)),h];
     case "anio": return [`${d.getFullYear()}-01-01`,h];
     default: { const a=RS.desde||masDias(h,-6), b=RS.hasta||h; return a<=b?[a,b]:[b,a]; } } }
 const diasEntre = (a,b) => Math.round((fechaD(b)-fechaD(a))/864e5)+1;
@@ -1400,14 +1405,59 @@ function grupos(a,b){ const n=diasEntre(a,b);
     g.push({ k:ini, desde:ini, hasta:t, txt:d.toLocaleDateString("es-CL",{ month:"long", year:"numeric" }) }); t=masDias(ini,-1); } return g; }
 const dinP = p => p.sinDin && !p.din ? "sin costo" : clp(p.din);
 const barraRS = (pct,cls) => `<span class="bt${cls?" "+cls:""}" aria-hidden="true"><i style="width:${Math.max(pct>0?2:0,Math.min(100,pct)).toFixed(1)}%"></i></span>`;
+// ---------- gastos en el Resumen ----------
+// Barras por categoría (lo que más se gastó arriba). Al tocar una, sus productos o conceptos con monto,
+// cuántas compras y la cantidad anotada. Ahorro y Crédito no son gasto del negocio: se muestran aparte.
+const NO_GASTO = new Set(["ahorro","credito"]);
+const CAT_ARREGLO = { indefinida:"Sin categoría", papeleria:"Papelería", utensillio:"Utensilios", utensilio:"Utensilios", viveres:"Víveres" };
+const catGasto = f => { const c=String(f.categoria||"").trim(); if(!c) return f.tipo==="general"?"Sin categoría":"Materia prima";
+  return CAT_ARREGLO[norm(c)] || c; };
+function sumarGastos(fs){
+  const cats=new Map(), aparte=new Map(); let din=0, mp=0, gen=0, n=0;
+  for(const f of fs){ const c=catGasto(f), v=Number(f.total)||0;
+    if(NO_GASTO.has(norm(c))){ aparte.set(c,(aparte.get(c)||0)+v); continue; }
+    n++; din+=v; if(f.tipo==="general") gen+=v; else mp+=v;
+    if(!cats.has(c)) cats.set(c,{ nombre:c, din:0, n:0, items:new Map() });
+    const x=cats.get(c); x.din+=v; x.n++;
+    const k=simple(f.concepto)||"(sin nombre)"; if(!x.items.has(k)) x.items.set(k,{ nombre:String(f.concepto||"Sin nombre").trim(), din:0, n:0, q:0 });
+    const it=x.items.get(k); it.din+=v; it.n++; it.q+=Number(f.cantidad)||0; }
+  return { din, mp, gen, n, aparte, cats:[...cats.values()].sort((x,y)=>y.din-x.din) }; }
+async function pintarGastos(yo,a,b,out){
+  if(!RS.cache.has(`gastos|${a}|${b}`)) out.innerHTML=`<p class="sub card">Cargando…</p>`;
+  document.querySelectorAll("input[name=rsm]").forEach(x=>x.checked=x.value==="dinero");
+  let filas; try{ filas=await filasRS("gastos",a,b); }
+  catch(e){ if(yo===RS.n) out.innerHTML=`<div class="msg err">No se pudieron leer los gastos: ${esc(motivo(e))}. Revisa la señal y vuelve a elegir el periodo.</div>`; return; }
+  if(yo!==RS.n || !$("#rsout")) return;
+  const perTxt = a===b ? diaLargo(a).toLowerCase().replace(/^(\D{3}) /,"el $1 ") : `del ${diaTxt(a)} al ${diaTxt(b)}`, nd=diasEntre(a,b);
+  const g=sumarGastos(filas), kp=(v,txt)=>`<div><b>${v}</b><span>${txt}</span></div>`;
+  const apTxt=[...g.aparte].map(([c,v])=>`${c} ${clp(v)}`).join(" · ");
+  if(!g.n){ out.innerHTML=`<div class="card"><h2>Gastos</h2><p class="sub">No hay gastos anotados ${perTxt}.</p>${apTxt?`<p class="ayuda">Aparte, sin contar como gasto: ${esc(apTxt)}.</p>`:""}</div>`; return; }
+  const cant = q => q ? `cantidad ${numTxt(q,2)}` : "";
+  let html=`<div class="card"><h2>Gastos</h2><p class="sub">${perTxt[0].toUpperCase()+perTxt.slice(1)}${nd>1?` · ${nd} días`:""}</p><div class="kpi">
+    ${kp(clp(g.din),"Gastado en total")}${kp(String(g.n), g.n===1?"compra o gasto":"compras y gastos")}
+    ${kp(clp(g.mp),"Materia prima")}${kp(clp(g.gen),"Gastos generales")}</div>
+    ${apTxt?`<p class="ayuda">Aparte, sin contar como gasto: ${esc(apTxt)}.</p>`:""}</div>`;
+  const max=g.cats[0]?.din||1;
+  html+=`<div class="card"><h2>Por categoría</h2><p class="sub">Toca una categoría para ver qué se compró.</p>${g.cats.map(c=>{
+    const its=[...c.items.values()].sort((x,y)=>y.din-x.din);
+    const lista=its.map(it=>`<li><span>${esc(it.nombre)}</span><b>${clp(it.din)}</b><small>${[it.n===1?"1 compra":`${it.n} compras`, cant(it.q)].filter(Boolean).join(" · ")}</small></li>`).join("");
+    return `<details class="bd"><summary><span class="bl">${esc(c.nombre)}</span>${barraRS(c.din/max*100,"gastos")}<b>${clp(c.din)}</b><small>${Math.round(c.din/g.din*100)}% · ${c.n===1?"1 compra":`${c.n} compras`}</small></summary><ul class="bp">${lista}</ul></details>`; }).join("")}</div>`;
+  const gs=grupos(a,b);
+  if(gs.length>1){ const vals=gs.map(x=>({ ...x, s:sumarGastos(filas.filter(f=>f.fecha>=x.desde&&f.fecha<=x.hasta)) })), mx=Math.max(...vals.map(v=>v.s.din),0)||1;
+    const porTxt = gs[0]?.dia ? "Por día" : gs[0]?.txt.startsWith("Semana") ? "Por semana" : "Por mes";
+    html+=`<div class="card"><h2>${porTxt}</h2><p class="sub">Toca ${gs[0]?.dia?"un día":"una fila"} para ver sus categorías.</p>${vals.map(v=>{
+      const lista=v.s.cats.map(c=>`<li><span>${esc(c.nombre)}</span><b>${clp(c.din)}</b></li>`).join("");
+      return `<details class="bd"><summary><span class="bl">${esc(v.txt)}</span>${barraRS(v.s.din/mx*100,"gastos")}<b>${v.s.n?clp(v.s.din):"—"}</b><small>${v.s.n?(v.s.n===1?"1 compra":`${v.s.n} compras`):"Sin gastos"}</small></summary>${lista?`<ul class="bp">${lista}</ul>`:""}</details>`; }).join("")}</div>`; }
+  out.innerHTML=html;
+}
 async function resumen(){
   const per=PERIODOS.map(([v,t])=>`<label><input type="radio" name="rsper" value="${v}"${RS.per===v?" checked":""}><span>${t}</span></label>`).join("");
   $("#main").innerHTML = `<div class="card"><h2>Resumen</h2>
-  <fieldset class="pagos modo tres"><legend class="vh">Qué ver</legend>${Object.entries(SECC).map(([k,c])=>`<label><input type="radio" name="rssec" value="${k}"${RS.sec===k?" checked":""}><span>${c.tit}</span></label>`).join("")}</fieldset>
+  <fieldset class="pagos modo cuatro"><legend class="vh">Qué ver</legend>${Object.entries(SECC).map(([k,c])=>`<label><input type="radio" name="rssec" value="${k}"${RS.sec===k?" checked":""}><span>${c.tit}</span></label>`).join("")}</fieldset>
   <fieldset class="pagos per"><legend>Periodo</legend>${per}</fieldset>
   <div class="row" id="rsfe"${RS.per==="otro"?"":" hidden"}><div><label for="rsde">Desde</label><input type="date" id="rsde"></div><div><label for="rsha">Hasta</label><input type="date" id="rsha"></div></div>
-  <label for="rsp">Producto</label><select id="rsp"><option value="">Todos los productos</option></select>
-  <fieldset class="pagos modo"><legend class="vh">Medir las barras en</legend><label><input type="radio" name="rsm" value="dinero"><span>En dinero</span></label><label><input type="radio" name="rsm" value="cantidad"><span>En cantidad</span></label></fieldset>
+  <div id="rsprod"><label for="rsp">Producto</label><select id="rsp"><option value="">Todos los productos</option></select>
+  <fieldset class="pagos modo"><legend class="vh">Medir las barras en</legend><label><input type="radio" name="rsm" value="dinero"><span>En dinero</span></label><label><input type="radio" name="rsm" value="cantidad"><span>En cantidad</span></label></fieldset></div>
   </div><div id="rsout" aria-live="polite"><p class="sub">Cargando…</p></div>
   <details class="card opc"><summary><b>Descargar a Excel</b>${ICO.abajo}</summary><p class="sub">Descarga el periodo elegido.</p><div class="row"><button class="btn sec" data-x="ventas">Ventas</button><button class="btn sec" data-x="produccion">Producción</button></div><div class="row"><button class="btn sec" data-x="mermas">Mermas</button><button class="btn sec" data-x="compras">Compras / Gastos</button></div></details>
   <details class="card opc" id="rsgen"><summary><b>Hoy y este mes, todo junto</b>${ICO.abajo}</summary><h3>Hoy</h3><div class="kpi" id="k1"></div><h3>Este mes</h3><div class="kpi" id="k2"></div></details>`;
@@ -1432,6 +1482,8 @@ async function generalRS(){
   fill("#k1",h.data); fill("#k2",m.data); }
 async function pintarRS(){
   const yo=++RS.n, c=SECC[RS.sec], [a,b]=rangoRS(), out=$("#rsout"); if(!out) return;
+  $("#rsprod").hidden = RS.sec==="gastos";
+  if(RS.sec==="gastos") return pintarGastos(yo,a,b,out);
   const med=RS.medida[RS.sec]||c.medida; document.querySelectorAll("input[name=rsm]").forEach(x=>x.checked=x.value===med);
   if(!RS.cache.has(`${RS.sec}|${a}|${b}`)) out.innerHTML=`<p class="sub card">Cargando…</p>`;
   let filas, N;
