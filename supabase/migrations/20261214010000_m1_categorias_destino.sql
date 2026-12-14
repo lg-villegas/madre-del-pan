@@ -1,5 +1,5 @@
 -- M1 del plan: categorías de gasto editables, reglas aprendidas de categoría y destino de cada compra.
--- Solo agrega: no cambia ni borra datos existentes. Se puede aplicar dos veces sin error.
+-- Solo agrega: no cambia ni borra datos existentes.
 
 -- 1. Lista de categorías de gasto, editable por dueño/a y encargado/a.
 create table if not exists public.categorias_gasto (
@@ -14,9 +14,7 @@ create table if not exists public.categorias_gasto (
   unique (negocio_id, nombre)
 );
 alter table public.categorias_gasto enable row level security;
-drop policy if exists categorias_gasto_ver on public.categorias_gasto;
 create policy categorias_gasto_ver on public.categorias_gasto for select using (privado.es_miembro(negocio_id));
-drop policy if exists categorias_gasto_gestionar on public.categorias_gasto;
 create policy categorias_gasto_gestionar on public.categorias_gasto for all
   using (privado.es_gestor(negocio_id)) with check (privado.es_gestor(negocio_id));
 
@@ -47,14 +45,10 @@ create table if not exists public.reglas_categoria (
   unique (negocio_id, texto)
 );
 alter table public.reglas_categoria enable row level security;
-drop policy if exists reglas_categoria_ver on public.reglas_categoria;
 create policy reglas_categoria_ver on public.reglas_categoria for select using (privado.es_miembro(negocio_id));
-drop policy if exists reglas_categoria_ingresar on public.reglas_categoria;
 create policy reglas_categoria_ingresar on public.reglas_categoria for insert with check (privado.es_miembro(negocio_id));
-drop policy if exists reglas_categoria_corregir on public.reglas_categoria;
 create policy reglas_categoria_corregir on public.reglas_categoria for update
   using (privado.es_miembro(negocio_id)) with check (privado.es_miembro(negocio_id));
-drop policy if exists reglas_categoria_borrar on public.reglas_categoria;
 create policy reglas_categoria_borrar on public.reglas_categoria for delete using (privado.es_gestor(negocio_id));
 
 -- 3. Destino de cada compra, producto de reventa y tipo de documento.
@@ -73,7 +67,5 @@ do $$ begin
 end $$;
 create index if not exists compras_producto_id_idx on public.compras (producto_id) where producto_id is not null;
 
-drop trigger if exists categorias_gasto_updated on public.categorias_gasto;
 create trigger categorias_gasto_updated before update on public.categorias_gasto for each row execute function public.tocar_updated_at();
-drop trigger if exists reglas_categoria_updated on public.reglas_categoria;
 create trigger reglas_categoria_updated before update on public.reglas_categoria for each row execute function public.tocar_updated_at();
