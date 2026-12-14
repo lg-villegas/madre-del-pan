@@ -570,7 +570,7 @@ const NOMBRE_TABLA = { ventas:["la venta","Venta"], produccion:["la producción"
 // (restricción <tabla>_pkey) y eso, y solo eso, se toma como "ya guardado". Cualquier otro error deja
 // el registro en la cola y se avisa. Cada registro se envía solo con la cuenta de quien lo guardó.
 const COLA_KEY = "mdp-cola-v1", CUENTA_KEY = "mdp-cuenta-v1";
-const PALABRA = { ventas:["venta","ventas"], produccion:["producción","producciones"], mermas:["merma","mermas"], compras:["compra","compras"], inventario_conteos:["conteo","conteos"], inventario_salidas:["salida de ingrediente","salidas de ingredientes"], stock_cierres:["cierre de stock","cierres de stock"] };
+const PALABRA = { ventas:["venta","ventas"], produccion:["producción","producciones"], mermas:["merma","mermas"], compras:["compra","compras"], inventario_conteos:["conteo","conteos"], inventario_salidas:["salida de ingrediente","salidas de ingredientes"], stock_cierres:["cierre de stock","cierres de stock"], demanda_perdida:["pedido sin stock","pedidos sin stock"] };
 const leerJSON = k => { try{ return JSON.parse(localStorage.getItem(k)); }catch{ return null; } };
 const leerCola = () => { const c=leerJSON(COLA_KEY); return Array.isArray(c)?c:[]; };
 function escribirCola(c){ try{ localStorage.setItem(COLA_KEY, JSON.stringify(c)); return true; }catch{ return false; } }
@@ -1609,9 +1609,10 @@ function listaStock(datos){
   <button class="btn" id="bce" type="button">Cerrar el día</button>
   <label for="sb">Buscar producto</label><input id="sb" class="buscar" autocomplete="off" placeholder="Ej: Marraqueta" value="${esc(STK.buscar)}"></div>
   ${ajustes.length?`<div class="card"><h2>Ajustes del cierre ${esc(fechaTxt(fUlt))}</h2><p class="sub">Diferencia entre lo contado y lo que la app esperaba.</p>${ajustes.map(d=>`<div class="item"><div>${esc(d.p.nombre)}<small>Esperaba ${esc(cantTxt(redondo3(Number(d.cierre.teorico)),uniP(d.p)))}, se contó ${esc(cantTxt(Number(d.cierre.cantidad),uniP(d.p)))}</small></div><b>${esc(ajTxt(d))}</b></div>`).join("")}</div>`:""}
+  ${demandaHTML()}
   <div class="card" id="slis">${conAlgo.length?grupo("Elaborados",conAlgo.filter(d=>d.p.tipo!=="reventa"))+grupo("Reventa",conAlgo.filter(d=>d.p.tipo==="reventa")):`<p class="sub">Hoy no hay producción, ventas ni compras a stock registradas.</p>`}<p class="sub hide" id="snada">No hay productos con ese nombre.</p></div>`;
   $("#bce").onclick=()=>{ STK.vista="cierre"; stock(); window.scrollTo(0,0); };
-  filtroStock("#slis");
+  filtroStock("#slis"); enlazarDemanda();
 }
 function cierreStock(datos){
   const orden=[...datos].sort((a,b)=>(b.hay!==null)-(a.hay!==null) || (b.entra+b.sale>0)-(a.entra+a.sale>0) || a.p.nombre.localeCompare(b.p.nombre,"es"));
@@ -1632,6 +1633,34 @@ function cierreStock(datos){
     const n=filas.length;
     if(await guardarVarios($("#bcs"),"stock_cierres",filas,`Cierre guardado: ${n} ${n===1?"producto":"productos"}`) && S.tab==="stock"){ STK.vista="lista"; STK.buscar=""; stock(); window.scrollTo(0,0); } };
 }
+// Demanda perdida (M5, T5.1): la hora en que se agotó un producto y lo que pidieron y no había. Con esto un
+// agente puede estimar lo que se habría vendido, no solo lo que se vendió.
+const DEM_TIPO = { agotado:"Se agotó", consulta:"Lo pidieron y no había" };
+function demandaHTML(){
+  const ops=[...S.productos].sort((a,b)=>a.nombre.localeCompare(b.nombre,"es")).map(p=>`<option value="${esc(p.nombre)}">`).join("");
+  return `<details class="card opc" id="dem"><summary><b>Se agotó o lo pidieron y no había</b>${ICO.abajo}</summary>
+  <p class="sub">Anótalo en el momento: la app guarda la hora. Sirve para saber cuánto más se podría haber vendido.</p>
+  <form id="fdm" novalidate><fieldset class="pagos"><legend>Qué pasó</legend>${Object.entries(DEM_TIPO).map(([k,t],n)=>chipHTML("dmt",k,t,n===0)).join("")}</fieldset>
+  <label for="dmp">Producto</label><input id="dmp" list="dldm" autocomplete="off" maxlength="80" placeholder="Ej: Marraqueta, o lo que pidieron"><datalist id="dldm">${ops}</datalist>
+  <div id="dmc" class="hide"><label for="dmq">Cuánto pidieron <span class="opcional">(opcional)</span></label><input id="dmq" type="number" inputmode="decimal" min="0" step="any"></div>
+  <label for="dmn">Nota <span class="opcional">(opcional)</span></label><input id="dmn" maxlength="200" autocomplete="off">
+  <button class="btn" id="bdm" type="submit">Guardar</button></form><div id="dml"></div></details>`; }
+function enlazarDemanda(){ if(!$("#fdm")) return;
+  const tipo=()=>document.querySelector("input[name=dmt]:checked")?.value||"agotado";
+  const pintar=()=>$("#dmc").classList.toggle("hide",tipo()!=="consulta");
+  document.querySelectorAll("input[name=dmt]").forEach(r=>r.onchange=pintar); pintar();
+  $("#dem").ontoggle=()=>{ if($("#dem").open) listaDemanda(); };
+  $("#fdm").onsubmit=async e=>{ e.preventDefault(); const txt=$("#dmp").value.trim();
+    if(!txt) return toast("Falta qué producto.");
+    const p=S.productos.find(x=>norm(x.nombre)===norm(txt)), t=tipo(), q=Number($("#dmq").value);
+    const fila={ fecha:hoy(), momento:new Date().toISOString(), tipo:t, producto_id:p?.id||null, producto_texto:p?null:txt, cantidad:t==="consulta"&&q>0?q:null, notas:$("#dmn").value.trim()||null };
+    if(await guardar($("#bdm"),"demanda_perdida",fila,`Anotado: ${DEM_TIPO[t].toLowerCase()}, ${p?.nombre||txt}`) && S.tab==="stock"){ await stock(); if($("#dem")){ $("#dem").open=true; listaDemanda(); } } }; }
+async function listaDemanda(){ const el=$("#dml"); if(!el) return;
+  const { data, error } = await sb.from("demanda_perdida").select("momento,tipo,producto_id,producto_texto,cantidad").eq("fecha",hoy()).order("momento",{ascending:false}).limit(50);
+  if(!$("#dml")) return;
+  if(error){ el.innerHTML=`<p class="ayuda">Todavía no se puede guardar aquí: falta un paso en la base.</p>`; return; }
+  const hora=m=>new Date(m).toLocaleTimeString("es-CL",{ hour:"2-digit", minute:"2-digit" });
+  el.innerHTML = data.length ? `<h3 class="grupo">Hoy</h3>${data.map(d=>`<div class="item"><div>${esc(S.productos.find(p=>p.id===d.producto_id)?.nombre||d.producto_texto||"")}<small>${DEM_TIPO[d.tipo]||""}${d.cantidad?` · pidieron ${numTxt(d.cantidad,2)}`:""}</small></div><b>${hora(d.momento)}</b></div>`).join("")}` : `<p class="sub">Hoy no hay nada anotado.</p>`; }
 // Como guardar(), pero varias filas de una vez (el cierre del día). Pasan por la misma cola sin señal.
 async function guardarVarios(btn, tabla, filas, ok){
   if(btn.disabled) return false;
@@ -1980,7 +2009,10 @@ async function filasPE(tabla,cols,a,b){
   PE.cache.set(k,todo); return todo; }
 async function datosPE(){
   if(!PE.fijos){ const { data, error } = await sb.from("costos_fijos").select("concepto,monto_mensual,notas").eq("activo",true).order("monto_mensual",{ascending:false});
-    if(error) throw error; PE.fijos=data||[]; }
+    if(error) throw error; PE.fijos=data||[];
+    // Días de trabajo al mes: la base manda si los tiene (M5); si la columna aún no existe, queda lo del teléfono.
+    const n = await sb.from("negocios").select("dias_trabajo_mes").eq("id",S.negocio).maybeSingle();
+    const dv=Number(n.data?.dias_trabajo_mes); if(!n.error && dv>=1 && dv<=31) localStorage.setItem("pe_dias",String(dv)); }
   if(!PE.precios){ const { data, error } = await sb.from("productos").select("id,nombre,precio_venta,unidad_venta,peso_unitario");
     if(error) throw error; PE.precios=new Map((data||[]).map(p=>[p.id,p])); } }
 // Precio de venta de una unidad producida (la producción se registra en unidades).
@@ -2054,7 +2086,7 @@ function extrasPE(md,ref){ const fd=fijoDia(), nada=md==="produccion"?"producci�
   return html; }
 function enlazarExtrasPE(){ const x=$("#pedias"); if(!x) return;
   x.onchange=()=>{ const v=parseInt(x.value,10); if(!(v>=1&&v<=31)) return toast("Escribe un número de días entre 1 y 31.");
-    localStorage.setItem("pe_dias",String(v)); pintarPE().then(()=>{ const c=$("#pecfg"); if(c) c.open=true; }); }; }
+    localStorage.setItem("pe_dias",String(v)); sb.from("negocios").update({ dias_trabajo_mes:v }).eq("id",S.negocio).then(()=>{},()=>{}); pintarPE().then(()=>{ const c=$("#pecfg"); if(c) c.open=true; }); }; }
 // Calendario del mes: cada día con el color de su % del punto de equilibrio; al tocarlo, su resumen.
 // Colores: 0 % rojo, 40 % naranja, 60 % amarillo, 95 % verde, de 100 % a 149 % verde intenso, 150 % o más azul.
 const PE_COL=[[0,[198,40,40]],[40,[239,108,0]],[60,[249,200,14]],[95,[102,187,106]],[100,[34,139,58]],[149.9,[12,96,38]],[150,[21,80,192]]];
