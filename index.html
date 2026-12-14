@@ -101,6 +101,7 @@ body.escribiendo .fijo{bottom:0}
 .item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--b);font-variant-numeric:tabular-nums}
 .item>div{min-width:0;overflow-wrap:anywhere}
 .item:first-child{border-top:0}
+.item.cierre>div{flex:1}.item.cierre label{margin:0;font-weight:500}.item.cierre input{flex:none;width:7.5rem;margin:0}
 .item small.porenviar{color:var(--c);font-weight:600}
 #cola{max-width:640px;margin:0 auto;padding:14px 14px 0}#cola:empty{display:none}
 .aviso{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 14px;border:1px solid var(--b);border-radius:14px;background:#fff;font-size:16px}
@@ -503,7 +504,7 @@ function loginView(){
 // donde se pueden ir sumando secciones sin cargar la barra.
 const TABS = [["ventas","Ventas"],["produccion","Producción"],["mermas","Mermas"],["compras","Compras / Gastos"],["resumen","Resumen"]];
 const CORTO = { compras:"Compras" };
-const MAS = [["recetario","Recetario","Recetas, ingredientes y lo que cuestan"],["inventario","Inventario","Lo que hay de cada ingrediente, conteos y salidas"],["categorias","Categorías de gasto","Editar la lista y ver lo que la app aprendió"],["importar","Importar historial","Subir ventas o producción desde un archivo"],["equipo","Equipo","Invitar o quitar personas"]];
+const MAS = [["recetario","Recetario","Recetas, ingredientes y lo que cuestan"],["stock","Stock","Lo que debería haber de cada producto y el cierre del día"],["inventario","Inventario","Lo que hay de cada ingrediente, conteos y salidas"],["categorias","Categorías de gasto","Editar la lista y ver lo que la app aprendió"],["importar","Importar historial","Subir ventas o producción desde un archivo"],["equipo","Equipo","Invitar o quitar personas"]];
 function tabsVisibles(){ return TABS.filter(t=>t[0]!=="resumen"||gestor()); }
 function masVisibles(){ return MAS.filter(t=>(!["importar","categorias"].includes(t[0])||gestor())&&(t[0]!=="equipo"||S.rol==="dueno")); }
 function barra(){
@@ -511,7 +512,7 @@ function barra(){
   const b=t=>`<button data-t="${t[0]}" class="${on(t)?"on":""}"${on(t)?' aria-current="page"':""}>${CORTO[t[0]]||t[1]}</button>`;
   return `<nav class="tabs" aria-label="Secciones">${tabsVisibles().map(b).join("")}</nav>`;
 }
-function irA(t){ if(t==="recetario") Object.assign(RC,{ vista:"recetas", id:null, insumo:null, ed:null }); if(t==="inventario") INV.id=null; S.tab=t; appView(); window.scrollTo(0,0); }
+function irA(t){ if(t==="recetario") Object.assign(RC,{ vista:"recetas", id:null, insumo:null, ed:null }); if(t==="inventario") INV.id=null; if(t==="stock") STK.vista="lista"; S.tab=t; appView(); window.scrollTo(0,0); }
 function abrirMas(){
   const cont=document.createElement("div");
   cont.innerHTML=`<div class="velo"></div><div class="hoja" role="dialog" aria-modal="true" aria-label="Más secciones"><h2>Más</h2>${masVisibles().map(t=>`<button data-t="${t[0]}" class="${S.tab===t[0]?"on":""}"${S.tab===t[0]?' aria-current="page"':""}>${t[1]}<small>${t[2]}</small></button>`).join("")}<button class="salir">Salir de la cuenta</button><button class="cerrar">Cerrar</button></div>`;
@@ -542,7 +543,7 @@ function appView(){
   pintarCola();
   document.querySelectorAll("nav.tabs button[data-t]").forEach(b=>b.onclick=()=>irA(b.dataset.t));
   const bm=$("#bmas"); if(bm) bm.onclick=abrirMas;
-  ({ventas,produccion,mermas,compras,resumen,recetario,importar,equipo,equilibrio,categorias,inventario})[S.tab]();
+  ({ventas,produccion,mermas,compras,resumen,recetario,importar,equipo,equilibrio,categorias,inventario,stock})[S.tab]();
 }
 const insOpts = () => `<datalist id="dli">${S.insumos.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>`;
 function findProd(txt){ const n=norm(txt); return S.productos.find(p=>norm(p.nombre)===n); }
@@ -569,7 +570,7 @@ const NOMBRE_TABLA = { ventas:["la venta","Venta"], produccion:["la producción"
 // (restricción <tabla>_pkey) y eso, y solo eso, se toma como "ya guardado". Cualquier otro error deja
 // el registro en la cola y se avisa. Cada registro se envía solo con la cuenta de quien lo guardó.
 const COLA_KEY = "mdp-cola-v1", CUENTA_KEY = "mdp-cuenta-v1";
-const PALABRA = { ventas:["venta","ventas"], produccion:["producción","producciones"], mermas:["merma","mermas"], compras:["compra","compras"], inventario_conteos:["conteo","conteos"], inventario_salidas:["salida de ingrediente","salidas de ingredientes"] };
+const PALABRA = { ventas:["venta","ventas"], produccion:["producción","producciones"], mermas:["merma","mermas"], compras:["compra","compras"], inventario_conteos:["conteo","conteos"], inventario_salidas:["salida de ingrediente","salidas de ingredientes"], stock_cierres:["cierre de stock","cierres de stock"] };
 const leerJSON = k => { try{ return JSON.parse(localStorage.getItem(k)); }catch{ return null; } };
 const leerCola = () => { const c=leerJSON(COLA_KEY); return Array.isArray(c)?c:[]; };
 function escribirCola(c){ try{ localStorage.setItem(COLA_KEY, JSON.stringify(c)); return true; }catch{ return false; } }
@@ -1450,7 +1451,7 @@ async function datosInventario(){
   let comp=[], sal=[];
   if(desde) [comp, sal] = await Promise.all([
     leerTodo(()=>sb.from("compras").select("id,fecha,insumo_id,cantidad,destino,concepto,created_at").not("insumo_id","is",null).gte("fecha",desde).order("fecha")),
-    leerTodo(()=>sb.from("inventario_salidas").select("id,fecha,insumo_id,cantidad,motivo,notas,created_at").gte("fecha",desde).order("fecha")) ]);
+    leerTodo(()=>sb.from("inventario_salidas").select("id,fecha,insumo_id,cantidad,motivo,notas,producto_id,created_at").gte("fecha",desde).order("fecha")) ]);
   const porIns = fs => { const m=new Map(); for(const f of fs){ if(!m.has(f.insumo_id)) m.set(f.insumo_id,[]); m.get(f.insumo_id).push(f); } return m; };
   const C=porIns(comp.filter(f=>f.destino!=="stock" && f.destino!=="gasto")), Sa=porIns(sal);
   return ins.map(i=>{ const c=ult.get(i.id)||null, pres=Number(i.presentacion)||0;
@@ -1491,7 +1492,7 @@ function detalleInventario(d){
   const i=d.i, u=i.unidad_base, ops=unidadesDe(i);
   const uSel=id=>`<select id="${id}">${ops.map(o=>`<option value="${o[0]}">${esc(o[1])}</option>`).join("")}</select>`;
   const movs=[...d.llegaron.map(f=>({ f:f.fecha, c:f.created_at, t:`Llegó en compra: ${f.concepto||i.nombre}`, q:(Number(f.cantidad)||0)*(Number(i.presentacion)||0), s:1 })),
-    ...d.salieron.map(f=>({ f:f.fecha, c:f.created_at, t:`Salida: ${MOTIVO_SAL[f.motivo]||"Otro"}${f.notas?` (${f.notas})`:""}`, q:Number(f.cantidad)||0, s:-1 }))]
+    ...d.salieron.map(f=>({ f:f.fecha, c:f.created_at, t:`Salida: ${MOTIVO_SAL[f.motivo]||"Otro"}${f.producto_id?` a ${S.productos.find(p=>p.id===f.producto_id)?.nombre||"un producto"}`:""}${f.notas?` (${f.notas})`:""}`, q:Number(f.cantidad)||0, s:-1 }))]
     .sort((a,b)=>b.f.localeCompare(a.f)||String(b.c).localeCompare(String(a.c))).slice(0,15);
   $("#main").innerHTML=`<div class="card"><button class="volver" id="iv" type="button">${ICO_VOLVER}<span>Volver al inventario</span></button>
   <h2>${esc(i.nombre)}</h2>${d.bajo?`<div class="msg err">Queda poco: está en el mínimo o bajo él.</div>`:""}
@@ -1506,6 +1507,9 @@ function detalleInventario(d){
   <form class="card" id="fis" novalidate><h2>Anotar una salida</h2><p class="sub">Lo que se saca de bodega para producir, lo que se perdió o lo que pasa a la venta.</p>
   <div class="row"><div><label for="isq">Cantidad</label><input id="isq" type="number" inputmode="decimal" min="0" step="any"></div><div><label for="isu">Unidad</label>${uSel("isu")}</div></div>
   <fieldset class="pagos"><legend>Para qué</legend>${Object.entries(MOTIVO_SAL).map(([k,t],n)=>chipHTML("ism",k,t,n===0)).join("")}</fieldset>
+  <div id="itr" class="hide"><label for="isp">A qué producto de venta pasa</label><select id="isp"><option value="">Elige un producto</option>${[...reventa(),...S.productos.filter(p=>p.tipo!=="reventa")].map(p=>`<option value="${p.id}">${esc(p.nombre)}</option>`).join("")}</select>
+  <label for="ispq">Cuánto queda para vender <span class="opcional" id="ispu"></span></label><input id="ispq" type="number" inputmode="decimal" min="0" step="any">
+  <p class="ayuda" id="ispa"></p></div>
   <label for="isn">Nota <span class="opcional">(opcional)</span></label><input id="isn" maxlength="200" autocomplete="off">
   <button class="btn" id="bis" type="submit">Guardar salida</button></form>
   ${gestor()?`<form class="card" id="fim" novalidate><h2>Mínimo para avisar</h2><p class="sub">Cuando lo que hay llegue a esta cantidad, el inventario avisa que queda poco. Deja 0 para no avisar.</p>
@@ -1520,9 +1524,23 @@ function detalleInventario(d){
     if(q==="" || !(Number(q)>=0)) return toast("Falta cuánto hay.");
     const b=Number(q)===0 ? 0 : base(q,$("#icu").value); if(b===null) return toast("No se pudo convertir esa unidad. Prueba con otra.");
     if(await guardar($("#bic"),"inventario_conteos",{ fecha:hoy(), insumo_id:i.id, cantidad:b, notas:$("#icn").value.trim()||null }, `Conteo guardado: ${i.nombre}, ${cantIng(b,u)}`) && S.tab==="inventario") inventario(); };
+  // Traspaso a Stock (T3.9, caso queso): la salida dice a qué producto de venta pasa y cuánto, en su unidad
+  // de venta. Si el ingrediente y el producto van en gramos, por defecto pasa lo mismo que salió.
+  const motivoSal=()=>document.querySelector("input[name=ism]:checked")?.value||"produccion";
+  const prodTr=()=>S.productos.find(p=>p.id===$("#isp").value);
+  const mismoGramo=p=>p && p.unidad_venta==="g" && u==="g";
+  const pintarTr=()=>{ const tr=motivoSal()==="traspaso_stock", p=prodTr(); $("#itr").classList.toggle("hide",!tr);
+    $("#ispu").textContent = p ? (p.unidad_venta==="g"?"(en gramos)":"(en unidades)") : "";
+    $("#ispa").textContent = !p ? "Lo que pasa a la venta se suma al stock de ese producto." : mismoGramo(p) ? "Si lo dejas vacío, pasa lo mismo que salió." : ""; };
+  document.querySelectorAll("input[name=ism]").forEach(r=>r.onchange=pintarTr); $("#isp").onchange=pintarTr; pintarTr();
   $("#fis").onsubmit=async e=>{ e.preventDefault(); const b=base($("#isq").value,$("#isu").value);
     if(!(b>0)) return toast("Falta cuánto salió.");
-    if(await guardar($("#bis"),"inventario_salidas",{ fecha:hoy(), insumo_id:i.id, cantidad:b, motivo:document.querySelector("input[name=ism]:checked")?.value||"produccion", notas:$("#isn").value.trim()||null }, `Salida guardada: ${i.nombre}, ${cantIng(b,u)}`) && S.tab==="inventario") inventario(); };
+    const m=motivoSal(), fila={ fecha:hoy(), insumo_id:i.id, cantidad:b, motivo:m, notas:$("#isn").value.trim()||null };
+    if(m==="traspaso_stock"){ const p=prodTr(); if(!p) return toast("Falta a qué producto de venta pasa.");
+      const qp=$("#ispq").value==="" && mismoGramo(p) ? b : Number($("#ispq").value);
+      if(!(qp>0)) return toast("Falta cuánto queda para vender.");
+      Object.assign(fila,{ producto_id:p.id, cantidad_producto:redondo3(qp) }); }
+    if(await guardar($("#bis"),"inventario_salidas",fila, `Salida guardada: ${i.nombre}, ${cantIng(b,u)}`) && S.tab==="inventario") inventario(); };
   if($("#fim")) $("#fim").onsubmit=async e=>{ e.preventDefault(); const q=$("#imq").value, b=q===""||Number(q)===0 ? 0 : base(q,$("#imu").value);
     if(b===null || !(b>=0)) return toast("Revisa la cantidad del mínimo.");
     $("#bim").disabled=true;
@@ -1530,6 +1548,109 @@ function detalleInventario(d){
     if($("#bim")) $("#bim").disabled=false;
     if(error) return toast(`No se pudo guardar el mínimo: ${esRed(error)?"se cortó la señal":motivo(error)}.`);
     toast(b>0?`Mínimo de ${i.nombre}: ${cantIng(b,u)}`:`${i.nombre} ya no avisa cuando queda poco`); inventario(); };
+}
+// ---------- stock de productos de venta (M3) ----------
+// Lo que debería haber = último cierre + producción + compras a Stock + traspasos desde Inventario
+// − ventas − mermas, todo lo registrado después del cierre (T3.3–T3.5, T3.8). Cantidades en la unidad de
+// venta del producto: unidades, o gramos si se vende por peso. El cierre del día (T3.6) guarda lo que se
+// contó y lo que la app esperaba; la diferencia es el ajuste del día (T3.7). Sin un cierre no se sabe con
+// qué se partió: se muestra solo lo de hoy y el primer paso es cerrar el día.
+const STK = { vista:"lista", buscar:"" };
+async function datosStock(){
+  const cie = await leerTodo(()=>sb.from("stock_cierres").select("id,fecha,producto_id,cantidad,teorico,created_at").order("fecha",{ascending:false}).order("created_at",{ascending:false}));
+  const ult=new Map(); for(const c of cie) if(!ult.has(c.producto_id)) ult.set(c.producto_id,c);
+  const desde=[...ult.values()].reduce((m,c)=>c.fecha<m?c.fecha:m, hoy());
+  const leer=(t,cols,extra)=>leerTodo(()=>{ let q=sb.from(t).select(cols).gte("fecha",desde); if(extra) q=extra(q); return q.order("fecha"); });
+  const [pro, ven, mer, com, tra] = await Promise.all([
+    leer("produccion","fecha,producto_id,cantidad,created_at"),
+    leer("ventas","fecha,producto_id,cantidad,created_at"),
+    leer("mermas","fecha,producto_id,cantidad,created_at",q=>q.not("producto_id","is",null)),
+    leer("compras","fecha,producto_id,cantidad,created_at",q=>q.eq("destino","stock").not("producto_id","is",null)),
+    leer("inventario_salidas","fecha,producto_id,cantidad_producto,created_at",q=>q.not("producto_id","is",null)) ]);
+  const porProd=(fs,campo="cantidad")=>{ const m=new Map(); for(const f of fs){ if(!m.has(f.producto_id)) m.set(f.producto_id,[]); m.get(f.producto_id).push({ ...f, q:Number(f[campo])||0 }); } return m; };
+  const M={ pro:porProd(pro), ven:porProd(ven), mer:porProd(mer), com:porProd(com), tra:porProd(tra,"cantidad_producto") };
+  return S.productos.map(p=>{ const c=ult.get(p.id)||null, h=hoy();
+    // Con cierre: lo posterior al cierre. Sin cierre: solo lo de hoy, para mostrarlo.
+    const sum=k=>(M[k].get(p.id)||[]).filter(f=>c ? despuesDe(f,c) : f.fecha===h).reduce((s,f)=>s+f.q,0);
+    const mov={ pro:sum("pro"), com:sum("com"), tra:sum("tra"), ven:sum("ven"), mer:sum("mer") };
+    const entra=mov.pro+mov.com+mov.tra, sale=mov.ven+mov.mer;
+    return { p, cierre:c, mov, entra, sale, hay:c ? Number(c.cantidad)+entra-sale : null };
+  });
+}
+const uniP = p => p.unidad_venta==="g" ? "g" : "unidad";
+const deberiaTxt = d => d.hay===null ? "Sin cierre todavía" : d.hay<0 ? `${cantTxt(0,uniP(d.p))} (se registró más de lo que había)` : cantTxt(redondo3(d.hay),uniP(d.p));
+const movTxt = d => { const u=uniP(d.p), m=d.mov, t=[];
+  if(m.pro) t.push(`producido ${cantTxt(redondo3(m.pro),u)}`); if(m.com) t.push(`comprado ${cantTxt(redondo3(m.com),u)}`); if(m.tra) t.push(`desde inventario ${cantTxt(redondo3(m.tra),u)}`);
+  if(m.ven) t.push(`vendido ${cantTxt(redondo3(m.ven),u)}`); if(m.mer) t.push(`merma ${cantTxt(redondo3(m.mer),u)}`);
+  return t.length ? `${d.cierre?"Desde el cierre":"Hoy"}: ${t.join(", ")}` : (d.cierre ? "Sin movimientos desde el cierre" : ""); };
+async function stock(){
+  $("#main").innerHTML=`<div class="card"><h2>Stock</h2><p class="sub">Cargando…</p></div>`;
+  if(!enLinea()){ $("#main").innerHTML=`<div class="card"><h2>Stock</h2><p class="sub">Sin señal no se puede calcular el stock. Vuelve a abrir esta sección cuando haya señal.</p></div>`; return; }
+  let datos; try{ datos=await datosStock(); }
+  catch(e){ if(S.tab==="stock") $("#main").innerHTML=`<div class="card"><h2>Stock</h2><div class="msg err">No se pudo leer el stock: ${esc(motivo(e))}.</div></div>`; return; }
+  if(S.tab!=="stock") return;
+  STK.vista==="cierre" ? cierreStock(datos) : listaStock(datos);
+}
+function filtroStock(cont){ const filtrar=()=>{ STK.buscar=$("#sb").value; const q=norm(STK.buscar); let n=0;
+    document.querySelectorAll(`${cont} .item`).forEach(el=>{ const v=!q||el.dataset.n.includes(q); el.classList.toggle("hide",!v); if(v) n++; });
+    document.querySelectorAll(`${cont} h3.grupo`).forEach(h=>{ let el=h.nextElementSibling, alguno=false; while(el && el.classList.contains("item")){ if(!el.classList.contains("hide")) alguno=true; el=el.nextElementSibling; } h.classList.toggle("hide",!alguno); });
+    $("#snada").classList.toggle("hide",n>0); };
+  $("#sb").oninput=filtrar; filtrar(); }
+function listaStock(datos){
+  const conAlgo=datos.filter(d=>d.cierre || d.entra || d.sale);
+  const fila=d=>`<div class="item" data-n="${esc(norm(d.p.nombre))}"><div>${esc(d.p.nombre)}<small>${esc(movTxt(d))}${d.cierre?` · cierre ${esc(fechaTxt(d.cierre.fecha))}`:""}</small></div><b>${esc(deberiaTxt(d))}</b></div>`;
+  const grupo=(t,ds)=>ds.length?`<h3 class="grupo">${t}</h3>${ds.map(fila).join("")}`:"";
+  // Ajustes del último cierre: lo contado menos lo que la app esperaba (T3.7).
+  const fUlt=datos.reduce((m,d)=>d.cierre && d.cierre.fecha>m ? d.cierre.fecha : m,"");
+  const ajustes=datos.filter(d=>d.cierre && d.cierre.fecha===fUlt && d.cierre.teorico!=null && Number(d.cierre.cantidad)!==Number(d.cierre.teorico));
+  const ajTxt=d=>{ const dif=redondo3(Number(d.cierre.cantidad)-Number(d.cierre.teorico)); return `${dif>0?"sobró":"faltó"} ${cantTxt(Math.abs(dif),uniP(d.p))}`; };
+  $("#main").innerHTML=`<div class="card"><h2>Stock</h2><p class="sub">Lo que debería haber de cada producto: el último cierre, más lo producido y comprado, menos lo vendido y la merma.</p>
+  ${!datos.some(d=>d.cierre)?`<p class="ayuda">Todavía no hay un cierre. Al final del día toca "Cerrar el día" y anota lo que quedó: desde ahí la app calcula lo que debería haber.</p>`:""}
+  <button class="btn" id="bce" type="button">Cerrar el día</button>
+  <label for="sb">Buscar producto</label><input id="sb" class="buscar" autocomplete="off" placeholder="Ej: Marraqueta" value="${esc(STK.buscar)}"></div>
+  ${ajustes.length?`<div class="card"><h2>Ajustes del cierre ${esc(fechaTxt(fUlt))}</h2><p class="sub">Diferencia entre lo contado y lo que la app esperaba.</p>${ajustes.map(d=>`<div class="item"><div>${esc(d.p.nombre)}<small>Esperaba ${esc(cantTxt(redondo3(Number(d.cierre.teorico)),uniP(d.p)))}, se contó ${esc(cantTxt(Number(d.cierre.cantidad),uniP(d.p)))}</small></div><b>${esc(ajTxt(d))}</b></div>`).join("")}</div>`:""}
+  <div class="card" id="slis">${conAlgo.length?grupo("Elaborados",conAlgo.filter(d=>d.p.tipo!=="reventa"))+grupo("Reventa",conAlgo.filter(d=>d.p.tipo==="reventa")):`<p class="sub">Hoy no hay producción, ventas ni compras a stock registradas.</p>`}<p class="sub hide" id="snada">No hay productos con ese nombre.</p></div>`;
+  $("#bce").onclick=()=>{ STK.vista="cierre"; stock(); window.scrollTo(0,0); };
+  filtroStock("#slis");
+}
+function cierreStock(datos){
+  const orden=[...datos].sort((a,b)=>(b.hay!==null)-(a.hay!==null) || (b.entra+b.sale>0)-(a.entra+a.sale>0) || a.p.nombre.localeCompare(b.p.nombre,"es"));
+  const fila=d=>`<div class="item cierre" data-n="${esc(norm(d.p.nombre))}"><div><label for="c_${d.p.id}">${esc(d.p.nombre)}</label><small>${d.hay===null?"Sin cierre anterior":`Debería haber ${esc(deberiaTxt(d))}`}</small></div><input id="c_${d.p.id}" data-p="${d.p.id}" type="number" inputmode="decimal" min="0" step="any" placeholder="${d.p.unidad_venta==="g"?"gramos":"unidades"}" aria-label="Quedó de ${esc(d.p.nombre)}"></div>`;
+  const grupo=(t,ds)=>ds.length?`<h3 class="grupo">${t}</h3>${ds.map(fila).join("")}`:"";
+  $("#main").innerHTML=`<div class="card"><button class="volver" id="scv" type="button">${ICO_VOLVER}<span>Volver al stock</span></button>
+  <h2>Cerrar el día</h2><p class="sub">Cuenta lo que quedó de cada producto y anótalo. Lo que dejes vacío no se guarda. Los productos por peso van en gramos.</p>
+  <label for="sb">Buscar producto</label><input id="sb" class="buscar" autocomplete="off" placeholder="Ej: Marraqueta" value="${esc(STK.buscar)}"></div>
+  <form class="card" id="fce" novalidate><div id="clis">${grupo("Elaborados",orden.filter(d=>d.p.tipo!=="reventa"))}${grupo("Reventa",orden.filter(d=>d.p.tipo==="reventa"))}<p class="sub hide" id="snada">No hay productos con ese nombre.</p></div>
+  <button class="btn" id="bcs" type="submit">Guardar cierre</button></form>`;
+  $("#scv").onclick=()=>{ STK.vista="lista"; stock(); window.scrollTo(0,0); };
+  filtroStock("#clis");
+  $("#fce").onsubmit=async e=>{ e.preventDefault();
+    const filas=[...document.querySelectorAll("#clis input[data-p]")].filter(x=>x.value!=="").map(x=>{ const d=datos.find(y=>y.p.id===x.dataset.p);
+      return { fecha:hoy(), producto_id:d.p.id, cantidad:Number(x.value), teorico:d.hay===null?null:redondo3(d.hay) }; });
+    if(!filas.length) return toast("Anota lo que quedó de al menos un producto.");
+    if(filas.some(f=>!(f.cantidad>=0))) return toast("Revisa las cantidades: no pueden ser negativas.");
+    const n=filas.length;
+    if(await guardarVarios($("#bcs"),"stock_cierres",filas,`Cierre guardado: ${n} ${n===1?"producto":"productos"}`) && S.tab==="stock"){ STK.vista="lista"; STK.buscar=""; stock(); window.scrollTo(0,0); } };
+}
+// Como guardar(), pero varias filas de una vez (el cierre del día). Pasan por la misma cola sin señal.
+async function guardarVarios(btn, tabla, filas, ok){
+  if(btn.disabled) return false;
+  btn.disabled=true;
+  const its=filas.map(f=>{ const id=nuevoId(); return { id, tabla, fila:{ ...f, id, negocio_id:S.negocio }, user:S.user.id, email:S.user.email, creado:Date.now() }; });
+  if(!escribirCola(leerCola().concat(its))){
+    const { error } = await sb.from(tabla).insert(its.map(i=>i.fila));
+    btn.disabled=false;
+    if(error && !esDuplicado(error,tabla)){ toast("No se pudo guardar. Revisa la conexión e inténtalo de nuevo; lo que escribiste sigue ahí."); return false; }
+    toast(ok); return true;
+  }
+  await Promise.race([enviarCola(), new Promise(r=>setTimeout(r,4000))]);
+  btn.disabled=false;
+  const quedan=its.filter(i=>enCola(i.id)).length;
+  if(!quedan) toast(ok);
+  else if(COLA.estado==="error") toast("Se guardó en este teléfono, pero no se pudo enviar. Mira el aviso de arriba.", { ms:5000 });
+  else if(COLA.estado==="sesion") toast("Se guardó en este teléfono. Entra de nuevo para enviarlo.", { ms:5000 });
+  else toast(`${ok}. Quedó en este teléfono y se enviará apenas haya señal.`, { ms:5000 });
+  return true;
 }
 // ---------- categorías de gasto (Más) ----------
 // La lista que usan Compras y el Resumen (T1.1): se puede agregar, renombrar, ocultar y marcar si cuenta como
