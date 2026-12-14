@@ -1646,7 +1646,11 @@ function demandaHTML(){
   <div id="dmc" class="hide"><label for="dmq">Cuánto pidieron <span class="opcional">(opcional)</span></label><input id="dmq" type="number" inputmode="decimal" min="0" step="any"></div>
   <label for="dmn">Nota <span class="opcional">(opcional)</span></label><input id="dmn" maxlength="200" autocomplete="off">
   <button class="btn" id="bdm" type="submit">Guardar</button></form><div id="dml"></div></details>`; }
+// Si la tabla todavía no está en la base, la tarjeta no se muestra (para no anotar algo que no se puede guardar).
+let DEM_OK=null;
 function enlazarDemanda(){ if(!$("#fdm")) return;
+  if(DEM_OK===false){ $("#dem").remove(); return; }
+  if(DEM_OK===null) sb.from("demanda_perdida").select("id").limit(1).then(({ error })=>{ if(error && !esRed(error)){ DEM_OK=false; $("#dem")?.remove(); } else if(!error) DEM_OK=true; },()=>{});
   const tipo=()=>document.querySelector("input[name=dmt]:checked")?.value||"agotado";
   const pintar=()=>$("#dmc").classList.toggle("hide",tipo()!=="consulta");
   document.querySelectorAll("input[name=dmt]").forEach(r=>r.onchange=pintar); pintar();

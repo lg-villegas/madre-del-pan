@@ -1,4 +1,4 @@
--- M5 (fase 2): datos listos para un agente. BORRADOR: no aplicado; espera el sí del dueño.
+-- M5 (fase 2): datos listos para un agente. BORRADOR: no aplicado todavía; espera el sí del dueño.
 -- Solo agrega: una tabla, una columna con valor por defecto, un esquema de vistas de solo lectura y un rol sin acceso de escritura.
 
 -- T5.1 Demanda perdida: cuándo se agotó un producto y qué pidieron los clientes que no había.
