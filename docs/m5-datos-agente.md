@@ -28,3 +28,5 @@ La migración se probó en una base local de prueba con datos de ejemplo: stock_
 ## Estado al publicar (14 de diciembre)
 
 La app de M5 se publicó antes de aplicar el cambio de base. Mientras la tabla `demanda_perdida` no exista, la tarjeta "Se agotó o lo pidieron y no había" no aparece en Stock, y los días de trabajo siguen guardándose solo en el teléfono. Cuando se aplique la migración `20261214040000_m5_datos_agente.sql`, la tarjeta aparece sola, sin volver a publicar.
+
+Actualización del mismo día: la migración se aplicó a las 12:30 con el sí del dueño. La tarjeta ya aparece en Stock.
