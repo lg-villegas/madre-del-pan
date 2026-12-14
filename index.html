@@ -274,7 +274,7 @@ main.ingreso .link{display:block;margin:8px auto 0;min-height:48px}
 const SB_URL = "https://xhgzyiqamordqdmuubxg.supabase.co";
 const SB_KEY = "sb_publishable_064rwk7t3OEEQIiqWdgi7Q_hq1walle"; // clave pública: la seguridad la da el acceso por usuario (RLS)
 const sb = supabase.createClient(SB_URL, SB_KEY);
-const S = { user:null, negocio:null, rol:null, productos:[], insumos:[], recetas:[], componentes:[], tab:"ventas", nombreNeg:"" };
+const S = { user:null, negocio:null, rol:null, productos:[], insumos:[], recetas:[], componentes:[], cats:[], reglas:[], tab:"ventas", nombreNeg:"" };
 const $ = s => document.querySelector(s);
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const clp = n => "$" + Math.round(Number(n)||0).toLocaleString("es-CL");
@@ -424,7 +424,7 @@ function toast(m, accion){
 // Sin señal, la app abre con la cuenta y las listas de productos guardadas la última vez que hubo
 // conexión (solo si esa cuenta sigue con la sesión abierta en este teléfono).
 function entrarSinSenal(c){
-  Object.assign(S, { user:{ id:c.id, email:c.email }, negocio:c.negocio, rol:c.rol, nombreNeg:c.nombreNeg, productos:c.productos||[], insumos:c.insumos||[], recetas:c.recetas||[], componentes:c.componentes||[], offline:true });
+  Object.assign(S, { user:{ id:c.id, email:c.email }, negocio:c.negocio, rol:c.rol, nombreNeg:c.nombreNeg, productos:c.productos||[], insumos:c.insumos||[], recetas:c.recetas||[], componentes:c.componentes||[], cats:c.cats||[], reglas:c.reglas||[], offline:true });
   appView();
 }
 async function start(){
@@ -447,13 +447,14 @@ async function start(){
   }
   if(!m || !m.length){ return sinNegocio(); }
   S.negocio = m[0].negocio_id; S.rol = m[0].rol; S.nombreNeg = m[0].negocios?.nombre || "Madre del Pan";
-  const [p,i,r,rc] = await Promise.all([
+  const [p,i,r,rc,cg,rg] = await Promise.all([
     sb.from("productos").select("id,nombre,categoria,precio_venta,unidad_venta,tipo,peso_unitario,receta_id,costo_reventa").eq("activo",true).order("nombre"),
-    ...consultasRecetario()
+    ...consultasRecetario(), ...consultasCategorias()
   ]);
   const mismo=cuenta?.id===S.user.id;
   S.productos = p.data || (mismo?cuenta.productos:[]) || []; S.insumos = i.data || (mismo?cuenta.insumos:[]) || [];
   S.recetas = r.data || (mismo?cuenta.recetas:[]) || []; S.componentes = rc.data || (mismo?cuenta.componentes:[]) || [];
+  S.cats = cg.data || (mismo?cuenta.cats:[]) || []; S.reglas = rg.data || (mismo?cuenta.reglas:[]) || [];
   S.offline = false;
   guardarCuenta();
   appView();
@@ -464,8 +465,12 @@ const consultasRecetario = () => [
   sb.from("insumos").select("id,nombre,categoria,unidad_base,presentacion,costo_presentacion,costo_unitario").eq("activo",true).order("nombre"),
   sb.from("recetas").select("id,nombre,tipo,rendimiento,unidad_rendimiento,merma_pct,activo,notas").order("nombre"),
   sb.from("receta_componentes").select("id,receta_id,insumo_id,subreceta_id,cantidad,orden").limit(5000)];
+// Categorías de gasto (Más → Categorías) y lo que la app recuerda de las correcciones a mano.
+const consultasCategorias = () => [
+  sb.from("categorias_gasto").select("id,nombre,tipo,cuenta_como_gasto,orden,activo").order("orden"),
+  sb.from("reglas_categoria").select("id,texto,tipo,categoria,veces").order("updated_at",{ascending:false}).limit(3000)];
 // Copia en este teléfono para abrir sin señal.
-function guardarCuenta(){ try{ localStorage.setItem(CUENTA_KEY, JSON.stringify({ id:S.user.id, email:S.user.email, negocio:S.negocio, rol:S.rol, nombreNeg:S.nombreNeg, productos:S.productos, insumos:S.insumos, recetas:S.recetas, componentes:S.componentes })); }catch{} }
+function guardarCuenta(){ try{ localStorage.setItem(CUENTA_KEY, JSON.stringify({ id:S.user.id, email:S.user.email, negocio:S.negocio, rol:S.rol, nombreNeg:S.nombreNeg, productos:S.productos, insumos:S.insumos, recetas:S.recetas, componentes:S.componentes, cats:S.cats, reglas:S.reglas })); }catch{} }
 function fatal(t){ $("#app").innerHTML = `<main><div class="card"><div class="msg err">${esc(t)}</div><button class="btn" onclick="salir()">Salir</button></div></main>`; }
 function sinNegocio(){ $("#app").innerHTML = `<main><div class="card"><h2>Cuenta creada</h2><p class="sub">Tu usuario (${esc(S.user.email)}) todavía no está asociado a la panadería. Pídele al dueño que te invite con este mismo correo y luego toca "Revisar de nuevo".</p><button class="btn" onclick="start()">Revisar de nuevo</button><button class="link" onclick="salir()">Salir</button></div></main>`; }
 // Salir no borra la cola: lo que falta por enviar se envía cuando esa misma cuenta vuelva a entrar.
@@ -498,9 +503,9 @@ function loginView(){
 // donde se pueden ir sumando secciones sin cargar la barra.
 const TABS = [["ventas","Ventas"],["produccion","Producción"],["mermas","Mermas"],["compras","Compras / Gastos"],["resumen","Resumen"]];
 const CORTO = { compras:"Compras" };
-const MAS = [["recetario","Recetario","Recetas, ingredientes y lo que cuestan"],["importar","Importar historial","Subir ventas o producción desde un archivo"],["equipo","Equipo","Invitar o quitar personas"]];
+const MAS = [["recetario","Recetario","Recetas, ingredientes y lo que cuestan"],["categorias","Categorías de gasto","Editar la lista y ver lo que la app aprendió"],["importar","Importar historial","Subir ventas o producción desde un archivo"],["equipo","Equipo","Invitar o quitar personas"]];
 function tabsVisibles(){ return TABS.filter(t=>t[0]!=="resumen"||gestor()); }
-function masVisibles(){ return MAS.filter(t=>(t[0]!=="importar"||gestor())&&(t[0]!=="equipo"||S.rol==="dueno")); }
+function masVisibles(){ return MAS.filter(t=>(!["importar","categorias"].includes(t[0])||gestor())&&(t[0]!=="equipo"||S.rol==="dueno")); }
 function barra(){
   const on=t=>S.tab===t[0]||(S.tab==="equilibrio"&&t[0]===PE.modo);
   const b=t=>`<button data-t="${t[0]}" class="${on(t)?"on":""}"${on(t)?' aria-current="page"':""}>${CORTO[t[0]]||t[1]}</button>`;
@@ -537,7 +542,7 @@ function appView(){
   pintarCola();
   document.querySelectorAll("nav.tabs button[data-t]").forEach(b=>b.onclick=()=>irA(b.dataset.t));
   const bm=$("#bmas"); if(bm) bm.onclick=abrirMas;
-  ({ventas,produccion,mermas,compras,resumen,recetario,importar,equipo,equilibrio})[S.tab]();
+  ({ventas,produccion,mermas,compras,resumen,recetario,importar,equipo,equilibrio,categorias})[S.tab]();
 }
 const insOpts = () => `<datalist id="dli">${S.insumos.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>`;
 function findProd(txt){ const n=norm(txt); return S.productos.find(p=>norm(p.nombre)===n); }
@@ -1010,12 +1015,20 @@ function mermas(){
 // La materia prima se guarda en paquetes del ingrediente, como la usa el Recetario (total ÷ cantidad =
 // precio del paquete). Lo que llegó en kilos, gramos o litros queda en notas: "Llegó: 2 kg".
 // Los datos de antes no se tocan, aunque algunos tengan la cantidad en kilos.
-const CATS = { materia_prima:["Materia prima","Lácteos","Grasas","Embutidos","Packing","Bebidas","Viveres"],
+// Categorías de gasto (M1): vienen de la tabla categorias_gasto, que se edita en Más → Categorías de gasto.
+// Si no cargaron (primera vez sin señal), se usa la lista de siempre.
+const CATS_BASE = { materia_prima:["Materia prima","Lácteos","Grasas","Embutidos","Packing","Bebidas","Víveres"],
   general:["Servicios","Servicio humano","Aseo","Mantenimiento","Maquinaria","Otros"] };
+const catsDe = tipo => { const t=(S.cats||[]).filter(c=>c.activo!==false && c.tipo===tipo).map(c=>c.nombre); return t.length?t:CATS_BASE[tipo]; };
+// Los gastos antiguos traen nombres escritos de otra forma (Viveres, Utensillio, Indefinida): se leen con el de la lista.
+const CAT_ARREGLO = { indefinida:"Sin categoría", papeleria:"Papelería", utensillio:"Utensilios", utensilio:"Utensilios", viveres:"Víveres" };
+const catCanon = c => { c=String(c||"").trim(); if(!c) return ""; const k=(S.cats||[]).find(x=>norm(x.nombre)===norm(c)); return k ? k.nombre : CAT_ARREGLO[norm(c)] || c; };
+// Ahorro y Crédito no son gasto del negocio: en la lista llevan «no cuenta como gasto».
+const noEsGasto = c => { const k=(S.cats||[]).find(x=>norm(x.nombre)===norm(c)); return k ? k.cuenta_como_gasto===false : ["ahorro","credito"].includes(norm(c)); };
 // Los ingredientes usan otros nombres de categoría que Compras (Lacteo, Embutido, packing).
-const CAT_INSUMO = { lacteo:"Lácteos", lacteos:"Lácteos", embutido:"Embutidos", embutidos:"Embutidos", packing:"Packing", grasa:"Grasas", grasas:"Grasas", bebida:"Bebidas", bebidas:"Bebidas", viveres:"Viveres" };
+const CAT_INSUMO = { lacteo:"Lácteos", lacteos:"Lácteos", embutido:"Embutidos", embutidos:"Embutidos", packing:"Packing", grasa:"Grasas", grasas:"Grasas", bebida:"Bebidas", bebidas:"Bebidas", viveres:"Víveres" };
 const catDeIns = i => CAT_INSUMO[norm(i?.categoria)] || "Materia prima";
-const catPorDefecto = (tipo,i) => tipo==="general" ? "Otros" : catDeIns(i);
+const catPorDefecto = (tipo,i) => { const c=tipo==="general" ? "Otros" : catDeIns(i), l=catsDe(tipo); return l.includes(c) ? c : l[0]; };
 // Unidades en que puede llegar algo: [texto, cuánto es en la unidad del ingrediente, unidad del ingrediente].
 const UNI = { kg:["kilos",1000,"g"], g:["gramos",1,"g"], l:["litros",1000,"ml"], ml:["ml",1,"ml"], unidad:["unidades",1,"unidad"] };
 const llegoTxt = (q,u) => `${numTxt(q,3)} ${u==="kg"?"kg":u==="g"?"g":u==="l"?"L":u==="ml"?"ml":Number(q)===1?"unidad":"unidades"}`;
@@ -1033,6 +1046,47 @@ async function cargarAlias(){
 function reconocerIns(txt, sugerido){
   const I=mapI(), a=ALIAS?.get(simple(txt));
   return (a && I.get(a)) || (sugerido && findIns(sugerido)) || findIns(txt) || null;
+}
+// Categoría sugerida para un concepto (T1.2), en este orden:
+// 1. Lo que alguien ya corrigió a mano para ese mismo concepto (reglas_categoria).
+// 2. La categoría del ingrediente, si se reconoció uno.
+// 3. La que más se usó antes para ese concepto (historial de compras, se lee una vez por sesión).
+// 4. Una corrección guardada para una palabra que aparece en el concepto ("queso" en "queso gauda colun").
+// 5. Palabras conocidas de gastos generales (luz, sueldo, cloro…). Si no, la de siempre.
+let HIST=null;
+async function cargarHistorial(){
+  if(HIST || !enLinea()) return;
+  try{ const { data } = await sb.from("compras").select("concepto,tipo,categoria").order("fecha",{ascending:false}).limit(3000);
+    const cuenta=new Map();
+    for(const f of data||[]){ const c=catCanon(f.categoria), t=simple(f.concepto); if(!c || !t || c==="Sin categoría") continue;
+      const k=f.tipo+"|"+t, m=cuenta.get(k)||new Map(); m.set(c,(m.get(c)||0)+1); cuenta.set(k,m); }
+    HIST=new Map([...cuenta].map(([k,m])=>[k,[...m].sort((a,b)=>b[1]-a[1])[0][0]])); }catch{}
+}
+const PALABRAS_CAT = [
+  [/\b(luz|agua|gas|internet|telefono|celular|arriendo|patente|contador|contabilidad)\b/,"Servicios"],
+  [/\b(sueldos?|honorarios?|imposiciones|ayudante|maestro|turno)\b/,"Servicio humano"],
+  [/\b(cloro|detergente|lavaloza|esponjas?|desinfectante|escobas?|confort|papel higienico|bolsas? de basura)\b/,"Aseo"],
+  [/\b(reparacion|arreglo|mantencion|tecnico)\b/,"Mantenimiento"],
+  [/\b(horno|amasadora|batidora|refrigerador|congelador|vitrina|balanza)\b/,"Maquinaria"]];
+function catSugerida(concepto, tipo, i){
+  const txt=simple(concepto), lista=catsDe(tipo), vale=c=>c && lista.includes(c) ? c : null, R=(S.reglas||[]).filter(x=>x.tipo===tipo);
+  if(txt){ const r=R.find(x=>x.texto===txt), c=vale(catCanon(r?.categoria)); if(c) return { cat:c, por:"regla" }; }
+  if(i) return { cat:catPorDefecto(tipo,i), por:"" };
+  if(txt){
+    const h=vale(HIST?.get(tipo+"|"+txt)); if(h) return { cat:h, por:"antes" };
+    const rp=R.filter(x=>x.texto.length>=3 && (" "+txt+" ").includes(" "+x.texto+" ")).sort((a,b)=>b.texto.length-a.texto.length)[0], c=vale(catCanon(rp?.categoria));
+    if(c) return { cat:c, por:"regla" };
+    if(tipo==="general"){ const w=PALABRAS_CAT.find(([re])=>re.test(txt)), c2=vale(w?.[1]); if(c2) return { cat:c2, por:"" }; }
+  }
+  return { cat:catPorDefecto(tipo,i), por:"" };
+}
+// Cuando alguien cambia a mano la categoría sugerida (T1.3), se recuerda para ese concepto. Sin señal no se
+// guarda: es solo una ayuda, el gasto queda guardado igual.
+async function recordarCategoria(concepto, tipo, categoria){
+  const texto=simple(concepto).slice(0,120); if(texto.length<2 || !categoria || !enLinea()) return;
+  const prev=(S.reglas||[]).find(x=>x.texto===texto), veces=(prev?.veces||0)+1;
+  try{ const { data, error } = await sb.from("reglas_categoria").upsert({ negocio_id:S.negocio, texto, tipo, categoria, veces },{ onConflict:"negocio_id,texto" }).select("id,texto,tipo,categoria,veces").maybeSingle();
+    if(!error){ S.reglas=[data||{ texto, tipo, categoria, veces }].concat((S.reglas||[]).filter(x=>x.texto!==texto)); guardarCuenta(); } }catch{}
 }
 // Opciones de unidad para un ingrediente: paquetes (como se compra) y las que se pueden convertir.
 function unidadesDe(i){
@@ -1077,7 +1131,15 @@ function infoPrecio(a){
   return p.join(" ");
 }
 const ORIGEN_TXT = f => f.origen==="whatsapp" ? "llegó por WhatsApp" : f.origen==="whatsapp_propio" ? "foto por WhatsApp" : f.factura_id ? "de una boleta" : "";
-const lineaGasto = f => `${esc(f.concepto)}<small>${[clp(f.total), f.categoria||(f.tipo==="general"?"Gasto general":"Materia prima"), ORIGEN_TXT(f), f.proveedor].filter(Boolean).map(esc).join(" · ")}</small>`;
+const DESTINO_TXT = { stock:"a stock" };
+const lineaGasto = f => `${esc(f.concepto)}<small>${[clp(f.total), catCanon(f.categoria)||(f.tipo==="general"?"Gasto general":"Materia prima"), DESTINO_TXT[f.destino], ORIGEN_TXT(f), f.proveedor].filter(Boolean).map(esc).join(" · ")}</small>`;
+// Productos de reventa, para anotar lo que llega a Stock (jugos, bebidas…).
+const reventa = () => S.productos.filter(p=>p.tipo==="reventa");
+const revOpts = () => `<datalist id="dlr">${reventa().map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>`;
+// Lo que llega a Stock se guarda en la unidad en que se vende el producto: unidades, o gramos si se vende por peso.
+function cantStock(pr,q,u){ q=Number(q); if(!(q>0)) return { cantidad:null, notas:null };
+  if(pr?.unidad_venta==="g") return { cantidad:redondo3(u==="kg"?q*1000:q), notas:u==="kg"?`Llegó: ${llegoTxt(q,"kg")}`:null };
+  return { cantidad:q, notas:null }; }
 const chipHTML = (n,v,t,on) => `<label><input type="radio" name="${n}" value="${esc(v)}"${on?" checked":""}><span>${esc(t)}</span></label>`;
 
 const CG = { boleta:null };     // boleta en revisión (sigue abierta si se cambia de pestaña)
@@ -1089,55 +1151,72 @@ function compras(){
   <div class="row dos"><button class="btn" id="bfo" type="button">Sacar foto</button><button class="btn sec" id="bar" type="button">Subir foto o PDF</button></div>
   <input type="file" id="ffo" accept="image/*" capture="environment" hidden><input type="file" id="far" accept="image/*,application/pdf" hidden>
   <div id="bm" aria-live="polite"></div><div id="pend"></div></div>
-  <form class="card" id="fg" novalidate><h2>Anotar a mano</h2>${insOpts()}
-  <fieldset class="pagos"><legend>Tipo</legend>${chipHTML("tp","materia_prima","Materia prima",1)}${chipHTML("tp","general","Gasto general")}</fieldset>
+  <form class="card" id="fg" novalidate><h2>Anotar a mano</h2>${insOpts()}${revOpts()}
+  <fieldset class="pagos tres"><legend>A dónde va</legend>${chipHTML("ds","inventario","Inventario",1)}${chipHTML("ds","stock","Stock")}${chipHTML("ds","gasto","Solo gasto")}</fieldset>
+  <p class="ayuda" id="dsi"></p>
   <label for="c" id="cl">Qué se compró</label><input id="c" class="buscar" list="dli" autocomplete="off" maxlength="120" placeholder="Ej: Harina, Queso gauda" enterkeyhint="next" aria-describedby="ci">
   <p class="ayuda" id="ci"></p>
   <div class="row"><div><label for="q">Cantidad</label><input id="q" type="number" inputmode="decimal" min="0" step="any" value="1"></div><div id="uw"><label for="u">Unidad</label><select id="u"></select></div></div>
   <label for="t">Total pagado</label><div class="pesa"><span aria-hidden="true">$</span><input id="t" type="number" inputmode="numeric" min="0" step="1" enterkeyhint="done" aria-describedby="pi"></div>
   <p class="ayuda" id="pi"></p><label class="check hide" id="pcw"><input type="checkbox" id="pc"><span>Actualizar el precio del ingrediente</span></label>
   <fieldset class="pagos"><legend>Forma de pago</legend>${chipHTML("f","Efectivo","Efectivo",1)}${chipHTML("f","Digital","Digital")}</fieldset>
-  <details class="opc"><summary><span>Más datos<small>Categoría, proveedor, marca, fecha o nota</small></span>${ICO.abajo}</summary>
+  <details class="opc"><summary><span>Más datos<small>Categoría, documento, proveedor, marca, fecha o nota</small></span>${ICO.abajo}</summary>
   <label for="cat">Categoría</label><select id="cat"></select>
+  <label for="td">Documento</label><select id="td"><option value="">Sin documento</option><option value="boleta">Boleta</option><option value="factura">Factura</option><option value="otro">Otro</option></select>
   <label for="pv">Proveedor <span class="opcional">(opcional)</span></label><input id="pv" maxlength="80" autocomplete="off">
   <label for="mc">Marca <span class="opcional">(opcional)</span></label><input id="mc" maxlength="60" autocomplete="off">
   <label for="d">Fecha</label><input id="d" type="date" value="${hoy()}">
   <label for="nt">Nota <span class="opcional">(opcional)</span></label><input id="nt" maxlength="200" autocomplete="off"></details>
   <div class="fijo"><button class="btn" id="go" type="submit">Guardar gasto</button></div></form>${lista("L","Gastos de hoy")}`;
 
-  const tipo=()=>document.querySelector("input[name=tp]:checked")?.value||"materia_prima";
-  let catTocada=false;
-  const linea=()=>({ concepto:$("#c").value, tipo:tipo(), insumo_id:tipo()==="general"?null:reconocerIns($("#c").value)?.id||null,
-    q:$("#q").value, u:tipo()==="general"?"":$("#u").value, total:$("#t").value, categoria:$("#cat").value, marca:$("#mc").value, alias:$("#c").value, precio:$("#pc").checked });
+  // Destino de cada compra (T1.4): Inventario (para producir), Stock (se vende tal cual) o Solo gasto.
+  // Inventario y Stock se guardan como materia prima; Solo gasto, como gasto general.
+  const destino=()=>document.querySelector("input[name=ds]:checked")?.value||"inventario";
+  const tipo=()=>destino()==="gasto"?"general":"materia_prima";
+  const prodRev=txt=>{ const n=norm(txt); return n ? reventa().find(p=>norm(p.nombre)===n)||null : null; };
+  let catTocada=false, sug={ cat:"", por:"" };
+  const linea=()=>({ concepto:$("#c").value, tipo:tipo(), insumo_id:destino()==="inventario"?reconocerIns($("#c").value)?.id||null:null,
+    q:$("#q").value, u:tipo()==="general"?"":$("#u").value, total:$("#t").value, categoria:$("#cat").value, marca:$("#mc").value, alias:$("#c").value, precio:destino()==="inventario" && $("#pc").checked });
   const pintarForm=()=>{
-    const mp=tipo()==="materia_prima", i=mp?reconocerIns($("#c").value):null, txt=$("#c").value.trim();
-    $("#c").setAttribute("list", mp?"dli":""); $("#c").placeholder = mp ? "Ej: Harina, Queso gauda" : "Ej: Luz, Gas, Sueldo, Arriendo";
-    const ops=mp?unidadesDe(i):[], prev=$("#u").value;
+    const ds=destino(), mp=ds==="inventario", st=ds==="stock", i=mp?reconocerIns($("#c").value):null, pr=st?prodRev($("#c").value):null, txt=$("#c").value.trim();
+    $("#c").setAttribute("list", mp?"dli":st?"dlr":"");
+    $("#c").placeholder = mp ? "Ej: Harina, Queso gauda" : st ? "Ej: Jugo, Bebida" : "Ej: Luz, Gas, Sueldo, Arriendo";
+    $("#cl").textContent = st ? "Qué producto llegó" : mp ? "Qué se compró" : "Qué se pagó";
+    $("#dsi").textContent = mp ? "Ingredientes y materiales para producir, como harina, queso o bolsas." : st ? "Productos que se venden tal como llegan, como jugos o bebidas." : "Pagos que no se guardan en bodega, como luz, gas o sueldos.";
+    const ops = mp ? unidadesDe(i) : st ? (pr?.unidad_venta==="g" ? [["kg","kilos"],["g","gramos"]] : [["unidad","unidades"]]) : [], prev=$("#u").value;
     $("#u").innerHTML=ops.map(o=>`<option value="${o[0]}">${esc(o[1])}</option>`).join("");
     if(ops.some(o=>o[0]===prev)) $("#u").value=prev;
-    $("#uw").classList.toggle("hide",!mp);
-    const cats=CATS[tipo()], cv=catTocada && cats.includes($("#cat").value) ? $("#cat").value : catPorDefecto(tipo(),i);
+    $("#uw").classList.toggle("hide",!ops.length);
+    const cats=catsDe(tipo()); sug=catSugerida(txt, tipo(), i);
+    const cv=catTocada && cats.includes($("#cat").value) ? $("#cat").value : sug.cat;
     $("#cat").innerHTML=cats.map(c=>`<option${c===cv?" selected":""}>${esc(c)}</option>`).join("");
-    $("#ci").textContent = !mp || !txt ? "" : i ? `Ingrediente: ${i.nombre}. Se compra en ${compraTxt(i)}.` : "No está en la lista de ingredientes: se guarda igual, sin asociar.";
+    const deDonde = catTocada ? "" : sug.por==="regla" ? ", como se corrigió antes" : sug.por==="antes" ? ", como las veces anteriores" : "";
+    const info = mp ? (!txt ? "" : i ? `Ingrediente: ${i.nombre}. Se compra en ${compraTxt(i)}.` : "No está en la lista de ingredientes: se guarda igual, sin asociar.")
+      : st ? (!txt ? (reventa().length ? "" : "Todavía no hay productos de reventa en la lista.") : pr ? `Producto de reventa: ${pr.nombre}.` : "No está en los productos de reventa: elige uno de la lista para que quede asociado a su stock.") : "";
+    $("#ci").textContent=[info, txt?`Categoría: ${cv}${deDonde}.`:""].filter(Boolean).join(" ");
     precio();
   };
   const precio=()=>{ const a=armarLinea(linea());
-    $("#pi").textContent=infoPrecio(a);
-    const puede=gestor() && !!a._pn && enLinea(); $("#pcw").classList.toggle("hide",!puede); if(!puede) $("#pc").checked=false; };
-  document.querySelectorAll("input[name=tp]").forEach(r=>r.onchange=()=>{ catTocada=false; pintarForm(); });
+    $("#pi").textContent=destino()==="inventario"?infoPrecio(a):"";
+    const puede=gestor() && destino()==="inventario" && !!a._pn && enLinea(); $("#pcw").classList.toggle("hide",!puede); if(!puede) $("#pc").checked=false; };
+  document.querySelectorAll("input[name=ds]").forEach(r=>r.onchange=()=>{ catTocada=false; pintarForm(); });
   $("#c").oninput=pintarForm; $("#u").onchange=precio; $("#q").oninput=precio; $("#t").oninput=precio;
-  $("#cat").onchange=()=>{ catTocada=true; };
-  pintarForm(); cargarAlias().then(()=>{ if($("#fg")) pintarForm(); });
+  $("#cat").onchange=()=>{ catTocada=true; pintarForm(); };
+  pintarForm(); Promise.all([cargarAlias(), cargarHistorial()]).then(()=>{ if($("#fg")) pintarForm(); });
 
   $("#fg").onsubmit=async e=>{ e.preventDefault();
-    const a=armarLinea(linea());
-    if(!a.concepto) return toast(tipo()==="general" ? "Falta qué se pagó: por ejemplo «Luz» o «Sueldo»." : "Falta qué se compró: por ejemplo «Harina».");
+    const ds=destino(), st=ds==="stock", a=armarLinea(linea());
+    if(!a.concepto) return toast(ds==="gasto" ? "Falta qué se pagó: por ejemplo «Luz» o «Sueldo»." : st ? "Falta qué producto llegó: por ejemplo «Jugo»." : "Falta qué se compró: por ejemplo «Harina».");
     if(a.total===null || !(a.total>=0)) return toast("Falta el total pagado.");
-    const nota=[a.notas, $("#nt").value.trim()].filter(Boolean).join(". ");
+    const pr=st?prodRev(a.concepto):null, sc=st?cantStock(pr,$("#q").value,$("#u").value):null;
+    const nota=[st?sc.notas:a.notas, $("#nt").value.trim()].filter(Boolean).join(". ");
+    const corregida = catTocada && a.categoria && a.categoria!==sug.cat ? [a.concepto, a.tipo, a.categoria] : null;
     const i=a._i, previo=i?{ costo_presentacion:i.costo_presentacion }:null, cambia=a.precio;
-    const ok=await guardar($("#go"),"compras",{ fecha:$("#d").value||hoy(), tipo:a.tipo, concepto:a.concepto, insumo_id:a.insumo_id, categoria:a.categoria, cantidad:a.cantidad,
-      total:a.total, subtotal:a.total, proveedor:$("#pv").value.trim()||null, marca:a.marca, medio_pago:document.querySelector("input[name=f]:checked")?.value||null, notas:nota||null, origen:"app" },
+    const ok=await guardar($("#go"),"compras",{ fecha:$("#d").value||hoy(), tipo:a.tipo, concepto:a.concepto, insumo_id:a.insumo_id, categoria:a.categoria, cantidad:st?sc.cantidad:a.cantidad,
+      total:a.total, subtotal:a.total, proveedor:$("#pv").value.trim()||null, marca:a.marca, medio_pago:document.querySelector("input[name=f]:checked")?.value||null, notas:nota||null, origen:"app",
+      destino:ds, producto_id:pr?.id||null, tipo_documento:$("#td").value||null },
       `Gasto guardado: ${a.concepto}`);
+    if(ok && corregida) recordarCategoria(...corregida);
     if(ok && cambia && i){ const v=await guardarPrecio(i.id, cambia);
       toast(v.ok?`Precio de ${i.nombre} actualizado`:`El gasto quedó guardado, pero el precio no se actualizó: ${v.motivo}.`, v.ok?{ txt:"Deshacer", ms:PLAZO_DESHACER, fn:async()=>{ const w=await guardarPrecio(i.id,previo); toast(w.ok?"Listo: quedó el precio de antes.":`No se pudo deshacer: ${w.motivo}.`); } }:undefined); }
   };
@@ -1145,7 +1224,7 @@ function compras(){
   $("#bfo").onclick=()=>$("#ffo").click(); $("#bar").onclick=()=>$("#far").click();
   $("#ffo").onchange=$("#far").onchange=e=>{ const f=e.target.files?.[0]; e.target.value=""; if(f) subirBoleta(f); };
   boletasPendientes();
-  cargarLista("L","compras",sb.from("compras").select("id,fecha,concepto,total,tipo,categoria,proveedor,origen,factura_id").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100),
+  cargarLista("L","compras",sb.from("compras").select("id,fecha,concepto,total,tipo,categoria,destino,proveedor,origen,factura_id").eq("fecha",hoy()).order("created_at",{ascending:false}).limit(100),
     lineaGasto,{ que:f=>`${f.concepto||""}, ${clp(f.total)}`, vacio:"Todavía no hay gastos hoy.",
     resumen:fs=>`<p class="resumen">Hoy van ${clp(fs.reduce((s,f)=>s+(Number(f.total)||0),0))} en ${fs.length} ${fs.length===1?"gasto":"gastos"}.</p>` });
 }
@@ -1217,13 +1296,14 @@ function lineasDe(datos){
     let q=l.cantidad ?? "", u=["kg","g","l","ml","unidad"].includes(l.unidad) ? l.unidad : "paquete";
     if(i && b>0){ const ub=i.unidad_base||"g";
       if(ub==="unidad"){ u="unidad"; q=b; } else { const k=ub==="g"?"kg":"l", c=ub==="g"?"g":"ml"; u=b>=1000?k:c; q=b>=1000?b/1000:b; } }
-    const cats=CATS[mp?"materia_prima":"general"];
-    return { concepto:l.descripcion||"", alias:l.descripcion||"", tipo:mp?"materia_prima":"general", insumo_id:i?.id||"", q, u,
-      total:l.total ?? "", categoria:cats.includes(l.categoria)?l.categoria:catPorDefecto(mp?"materia_prima":"general",i), marca:l.marca||"", precio:false };
+    // Una corrección guardada manda sobre lo que leyó la boleta; si no, vale lo leído si está en la lista.
+    const tp=mp?"materia_prima":"general", cats=catsDe(tp), sg=catSugerida(l.descripcion, tp, i), lc=catCanon(l.categoria);
+    return { concepto:l.descripcion||"", alias:l.descripcion||"", tipo:tp, insumo_id:i?.id||"", q, u,
+      total:l.total ?? "", categoria:sg.por==="regla" ? sg.cat : cats.includes(lc) ? lc : sg.cat, marca:l.marca||"", precio:false };
   });
 }
 async function abrirBoleta(f, recien=false, comentario=""){
-  await cargarAlias();
+  await Promise.all([cargarAlias(), cargarHistorial()]);
   let datos=null, aviso="";
   if(!recien){ const { data } = await sb.from("facturas").select("id,fecha,proveedor,numero,total,foto_path,datos_leidos,estado").eq("id",f.id).maybeSingle();
     if(!data || data.estado!=="pendiente"){ toast("Esa boleta ya no está pendiente."); return boletasPendientes(); }
@@ -1283,7 +1363,7 @@ async function fotoBoleta(){
 function lineaHTML(l,k){
   const mp=l.tipo!=="general", I=mapI(), i=mp&&l.insumo_id?I.get(l.insumo_id):null, ops=mp?unidadesDe(i):[];
   if(mp && !ops.some(o=>o[0]===l.u)) l.u=ops[0]?.[0]||"paquete";
-  const cats=CATS[l.tipo];
+  const cats=catsDe(l.tipo);
   return `<div class="card linea" data-k="${k}"><h3>Línea ${k+1}</h3>
   <label for="l${k}c">Detalle</label><input id="l${k}c" data-c="concepto" maxlength="120" autocomplete="off" value="${esc(l.concepto)}">
   <fieldset class="pagos"><legend>Tipo</legend>${chipHTML(`l${k}t`,"materia_prima","Materia prima",mp)}${chipHTML(`l${k}t`,"general","Gasto general",!mp)}</fieldset>
@@ -1304,10 +1384,11 @@ function pintarLineas(){
       const campo=c.dataset.c;
       c.addEventListener(c.tagName==="SELECT"||c.type==="checkbox"?"change":"input",()=>{
         l[campo]=c.type==="checkbox"?c.checked:c.value;
-        if(campo==="insumo_id"){ l.categoria=catPorDefecto(l.tipo, mapI().get(l.insumo_id)); l.precio=false; const foco=document.activeElement?.id; pintarLineas(); if(foco) $("#"+foco)?.focus(); return; }
+        if(campo==="categoria") l.catTocada=true;
+        if(campo==="insumo_id"){ if(!l.catTocada) l.categoria=catSugerida(l.concepto, l.tipo, mapI().get(l.insumo_id)).cat; l.precio=false; const foco=document.activeElement?.id; pintarLineas(); if(foco) $("#"+foco)?.focus(); return; }
         infoLinea(n,l); sumaBoleta(); });
     });
-    n.querySelectorAll(`input[name=l${k}t]`).forEach(r=>r.onchange=()=>{ l.tipo=r.value; l.categoria=catPorDefecto(l.tipo, l.tipo==="general"?null:mapI().get(l.insumo_id)); l.precio=false; pintarLineas(); $(`#l${k}c`)?.focus(); });
+    n.querySelectorAll(`input[name=l${k}t]`).forEach(r=>r.onchange=()=>{ l.tipo=r.value; l.catTocada=false; l.categoria=catSugerida(l.concepto, l.tipo, l.tipo==="general"?null:mapI().get(l.insumo_id)).cat; l.precio=false; pintarLineas(); $(`#l${k}c`)?.focus(); });
     n.querySelector("[data-quitar]")?.addEventListener("click",()=>{ B.lineas.splice(k,1); pintarLineas(); toast(`Línea ${k+1} quitada`); });
     infoLinea(n,l);
   });
@@ -1340,10 +1421,78 @@ async function guardarBoleta(){
     if(/ya fue guardada/i.test(error.message||"")){ CG.boleta=null; toast("Esta boleta ya estaba guardada."); return compras(); }
     return toast(`No se pudo guardar: ${esRed(error)?"se cortó la señal":motivo(error)}. La boleta sigue aquí; inténtalo de nuevo.`, { ms:5000 });
   }
+  // Las categorías cambiadas a mano se recuerdan para la próxima boleta (T1.3).
+  B.lineas.forEach(l=>{ if(!l.catTocada) return; const sg=catSugerida(l.concepto, l.tipo, l.tipo==="general"?null:mapI().get(l.insumo_id));
+    if(l.categoria && l.categoria!==sg.cat) recordarCategoria(l.concepto, l.tipo, l.categoria); });
   CG.boleta=null;
   if(data?.precios) await recargarRecetario();
   toast(`Boleta guardada: ${data?.compras??ls.length} ${(data?.compras??ls.length)===1?"gasto":"gastos"}${data?.precios?` y ${data.precios} ${data.precios===1?"precio actualizado":"precios actualizados"}`:""}`);
   compras(); window.scrollTo(0,0);
+}
+// ---------- categorías de gasto (Más) ----------
+// La lista que usan Compras y el Resumen (T1.1): se puede agregar, renombrar, ocultar y marcar si cuenta como
+// gasto (Ahorro y Crédito no cuentan). Renombrar no cambia los gastos ya guardados: siguen con el nombre de antes.
+// Abajo va lo que la app recuerda de las correcciones a mano (T1.3), con la opción de olvidarlo.
+const TIPO_CAT = { materia_prima:"Materia prima (Inventario y Stock)", general:"Gastos generales (Solo gasto)" };
+async function categorias(){
+  const caja = t => $("#main").innerHTML=`<div class="card"><h2>Categorías de gasto</h2>${t}</div>`;
+  if(!gestor()) return caja(`<p class="sub">Solo el dueño o la encargada pueden cambiar las categorías.</p>`);
+  if(!enLinea()) return caja(`<p class="sub">Sin señal no se pueden cambiar las categorías. Vuelve a abrir esta sección cuando haya señal.</p>`);
+  caja(`<p class="sub">Cargando…</p>`);
+  const [c,r]=await Promise.all(consultasCategorias());
+  if(S.tab!=="categorias") return;
+  if(c.error) return caja(`<div class="msg err">No se pudieron leer las categorías: ${esc(motivo(c.error))}.</div>`);
+  S.cats=c.data||[]; if(!r.error) S.reglas=r.data||[]; guardarCuenta();
+  pintarCategorias();
+}
+function pintarCategorias(){
+  const fila=k=>`<details class="opc" data-id="${k.id}"><summary><span>${esc(k.nombre)}<small>${[k.cuenta_como_gasto?"Cuenta como gasto":"No cuenta como gasto", k.activo?"":"Oculta en Compras"].filter(Boolean).join(" · ")}</small></span>${ICO.abajo}</summary>
+    <label for="cn${k.id}">Nombre</label><input id="cn${k.id}" data-f="nombre" maxlength="60" autocomplete="off" value="${esc(k.nombre)}">
+    <label class="check"><input type="checkbox" data-f="cuenta_como_gasto"${k.cuenta_como_gasto?" checked":""}><span>Cuenta como gasto</span></label>
+    <label class="check"><input type="checkbox" data-f="activo"${k.activo?" checked":""}><span>Se puede elegir en Compras</span></label>
+    <button class="btn sec" type="button" data-g>Guardar cambios</button></details>`;
+  const grupo=t=>`<h3 class="grupo">${TIPO_CAT[t]}</h3>${S.cats.filter(k=>k.tipo===t).map(fila).join("")||`<p class="sub">Sin categorías.</p>`}`;
+  const reglas=S.reglas||[];
+  $("#main").innerHTML=`<div class="card"><h2>Categorías de gasto</h2><p class="sub">Son las que aparecen al anotar un gasto y en el Resumen. Toca una para cambiarla.</p>
+  ${grupo("materia_prima")}${grupo("general")}
+  <p class="ayuda">Si cambias un nombre, los gastos ya guardados siguen con el nombre de antes.</p></div>
+  <form class="card" id="fcn" novalidate><h2>Agregar categoría</h2>
+  <label for="ncn">Nombre</label><input id="ncn" maxlength="60" autocomplete="off" placeholder="Ej: Publicidad">
+  <fieldset class="pagos"><legend>Tipo</legend>${chipHTML("nct","materia_prima","Materia prima")}${chipHTML("nct","general","Gasto general",1)}</fieldset>
+  <label class="check"><input type="checkbox" id="ncg" checked><span>Cuenta como gasto</span></label>
+  <button class="btn" id="bcn" type="submit">Agregar</button></form>
+  <div class="card"><h2>Lo que la app recuerda</h2><p class="sub">${reglas.length?"Cuando alguien cambia la categoría que propuso la app, la próxima vez propone la corregida.":"Todavía no hay correcciones. Cuando alguien cambie la categoría que propone la app, aparecerá aquí."}</p>
+  ${reglas.map(x=>`<div class="item"><div>${esc(x.texto)}<small>${esc(catCanon(x.categoria))}${x.veces>1?` · corregida ${x.veces} veces`:""}</small></div><button type="button" data-olv="${x.id}">Olvidar</button></div>`).join("")}</div>`;
+  const repetida=(nombre,id)=>S.cats.some(k=>k.id!==id && norm(k.nombre)===norm(nombre));
+  document.querySelectorAll("details[data-id]").forEach(d=>d.querySelector("[data-g]").onclick=async e=>{
+    const id=d.dataset.id, nombre=d.querySelector("[data-f=nombre]").value.trim(), btn=e.currentTarget;
+    if(!nombre) return toast("Falta el nombre de la categoría.");
+    if(repetida(nombre,id)) return toast(`Ya hay una categoría llamada «${nombre}».`);
+    btn.disabled=true;
+    const { data, error } = await sb.from("categorias_gasto").update({ nombre, cuenta_como_gasto:d.querySelector("[data-f=cuenta_como_gasto]").checked, activo:d.querySelector("[data-f=activo]").checked })
+      .eq("id",id).select("id,nombre,tipo,cuenta_como_gasto,orden,activo").maybeSingle();
+    btn.disabled=false;
+    if(error || !data) return toast(`No se pudo guardar: ${error?(esRed(error)?"se cortó la señal":motivo(error)):"no tienes permiso"}.`);
+    S.cats=S.cats.map(k=>k.id===id?data:k); RS.cache.clear(); guardarCuenta(); pintarCategorias(); toast(`Categoría «${data.nombre}» guardada`);
+  });
+  $("#fcn").onsubmit=async e=>{ e.preventDefault();
+    const nombre=$("#ncn").value.trim(), tipo=document.querySelector("input[name=nct]:checked")?.value||"general";
+    if(!nombre) return toast("Falta el nombre de la categoría.");
+    if(repetida(nombre,null)) return toast(`Ya hay una categoría llamada «${nombre}».`);
+    const orden=Math.max(0,...S.cats.filter(k=>k.tipo===tipo).map(k=>Number(k.orden)||0))+10;
+    $("#bcn").disabled=true;
+    const { data, error } = await sb.from("categorias_gasto").insert({ negocio_id:S.negocio, nombre, tipo, cuenta_como_gasto:$("#ncg").checked, orden })
+      .select("id,nombre,tipo,cuenta_como_gasto,orden,activo").maybeSingle();
+    if($("#bcn")) $("#bcn").disabled=false;
+    if(error || !data) return toast(`No se pudo agregar: ${error?(esRed(error)?"se cortó la señal":motivo(error)):"no tienes permiso"}.`);
+    S.cats=S.cats.concat(data); guardarCuenta(); pintarCategorias(); toast(`Categoría «${data.nombre}» agregada`);
+  };
+  document.querySelectorAll("[data-olv]").forEach(b=>b.onclick=async()=>{
+    const id=b.dataset.olv; b.disabled=true;
+    const { error } = await sb.from("reglas_categoria").delete().eq("id",id);
+    if(error){ b.disabled=false; return toast(`No se pudo olvidar: ${esRed(error)?"se cortó la señal":motivo(error)}.`); }
+    S.reglas=S.reglas.filter(x=>x.id!==id); guardarCuenta(); pintarCategorias(); toast("Listo: la app ya no recuerda esa corrección.");
+  });
 }
 // ---------- resumen ----------
 // Ventas, Producción y Merma de un periodo: totales, barras por día (o por semana o mes si el periodo es
@@ -1408,14 +1557,11 @@ const barraRS = (pct,cls) => `<span class="bt${cls?" "+cls:""}" aria-hidden="tru
 // ---------- gastos en el Resumen ----------
 // Barras por categoría (lo que más se gastó arriba). Al tocar una, sus productos o conceptos con monto,
 // cuántas compras y la cantidad anotada. Ahorro y Crédito no son gasto del negocio: se muestran aparte.
-const NO_GASTO = new Set(["ahorro","credito"]);
-const CAT_ARREGLO = { indefinida:"Sin categoría", papeleria:"Papelería", utensillio:"Utensilios", utensilio:"Utensilios", viveres:"Víveres" };
-const catGasto = f => { const c=String(f.categoria||"").trim(); if(!c) return f.tipo==="general"?"Sin categoría":"Materia prima";
-  return CAT_ARREGLO[norm(c)] || c; };
+const catGasto = f => catCanon(f.categoria) || (f.tipo==="general"?"Sin categoría":"Materia prima");
 function sumarGastos(fs){
   const cats=new Map(), aparte=new Map(); let din=0, mp=0, gen=0, n=0;
   for(const f of fs){ const c=catGasto(f), v=Number(f.total)||0;
-    if(NO_GASTO.has(norm(c))){ aparte.set(c,(aparte.get(c)||0)+v); continue; }
+    if(noEsGasto(c)){ aparte.set(c,(aparte.get(c)||0)+v); continue; }
     n++; din+=v; if(f.tipo==="general") gen+=v; else mp+=v;
     if(!cats.has(c)) cats.set(c,{ nombre:c, din:0, n:0, items:new Map() });
     const x=cats.get(c); x.din+=v; x.n++;
@@ -2273,7 +2419,7 @@ const COLS = {
   ventas:["fecha","cliente","producto","cantidad","forma_pago","total","costo_unitario"],
   produccion:["fecha","producto","cantidad","costo_total"],
   mermas:["fecha","producto_texto","cantidad","costo_total","motivo"],
-  compras:["fecha","concepto","cantidad","tipo","categoria","proveedor","total","medio_pago"]
+  compras:["fecha","concepto","cantidad","tipo","categoria","destino","tipo_documento","proveedor","total","medio_pago"]
 };
 async function exportar(tabla,desde,hasta){
   const sel = tabla==="ventas"||tabla==="produccion" ? "*,productos(nombre)" : "*";
