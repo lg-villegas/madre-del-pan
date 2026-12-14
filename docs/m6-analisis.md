@@ -28,3 +28,13 @@ La producción se anota en unidades. En los productos que se venden por gramo, a
 ## Cómo se probó
 
 Pruebas con datos de ejemplo (scripts fuera del repo): totales, márgenes, utilidad, sueldos, Pareto, producto por gramo (4 unidades × 500 g = 2.000 g), día de la semana, hora, productos que bajan, periodo anterior, año anterior (29 de febrero → 28) y que la pantalla se arme sin errores. Las vistas del agente se volvieron a probar en una base local.
+
+## Gráficos (rama plan-m6b, pendiente del sí del dueño)
+
+Pedido del 14 de diciembre: hacer Cruces y Análisis más visuales, con barras, y mostrar una prueba antes de publicar.
+
+- Barras sin librerías (SVG y HTML). Colores fijos por lo que representan: materia prima café, merma azul, gastos fijos ámbar; "antes" en azul.
+- Cruces: barras en Merma vs. ventas y Punto de equilibrio; barra apilada en Costos vs. ventas; columnas por día, semana o mes con la línea del 100% de gastos fijos.
+- Análisis: barra apilada en Rentabilidad; barras pareadas en Comparado con antes y Se venden menos; columnas por día de la semana y por hora.
+- Al tocar una barra, su valor aparece bajo el gráfico. Las listas con los números siguen debajo.
+- Arreglo de paso: en las filas con barra (Ventas, Productos, Por día) la barra tenía muy poco ancho cuando el texto chico era largo; ahora el texto chico va en su propia línea. Lo mismo en las listas de montos ("Entró menos salió" se partía letra por letra).

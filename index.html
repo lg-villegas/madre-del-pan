@@ -120,7 +120,21 @@ body.escribiendo .fijo{bottom:0}
 .bd,.bpr{display:block;width:100%;border-top:1px solid var(--b)}
 .bd:first-of-type{border-top:0}
 .bpr.fija{cursor:default}
-.bd summary,.bpr{display:grid;grid-template-columns:minmax(84px,34%) 1fr auto;grid-template-areas:"l b v" "l b s";align-items:center;column-gap:10px;padding:10px 0;min-height:56px;cursor:pointer;list-style:none;font-variant-numeric:tabular-nums;text-align:left;background:none;border-left:0;border-right:0;border-bottom:0;color:var(--tx);font:inherit}
+.graf{margin:.6rem 0 .2rem;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.graf svg{width:100%;height:auto;display:block;overflow:visible}
+.graf .gx{font-size:10px;fill:var(--g)}.graf .gv{font-size:10px;fill:var(--tx);font-weight:600}.graf .gr{font-size:10px;fill:var(--g)}
+.graf .gref{stroke:var(--g);stroke-width:1.5;stroke-dasharray:4 3}.graf .gbase{stroke:var(--b);stroke-width:1}
+.apil{position:relative;display:flex;gap:2px;height:22px;background:var(--c2);border-radius:4px;overflow:hidden}
+.apil i{display:block;height:100%;min-width:2px}.apil s{position:absolute;top:-2px;bottom:-2px;width:0;border-left:2px dashed var(--tx)}
+.ley{display:flex;flex-wrap:wrap;gap:.3rem .8rem;font-size:.8rem;color:var(--g);margin-top:.45rem}
+.ley span{display:inline-flex;align-items:center;gap:.3rem}.ley b{width:12px;height:12px;border-radius:3px;display:inline-block}
+.ley .queda{color:var(--tx);font-weight:600}
+.hb{margin:.4rem 0}.hb>span{display:block;font-size:.85rem;margin-bottom:2px}.hb .par i{height:16px}
+.gcap{font-size:.8rem;color:var(--g);margin:.35rem 0 0;min-height:1.1em}
+.pares{display:grid;grid-template-columns:6.5rem 1fr;gap:2px .5rem;align-items:center;margin:.45rem 0}
+.pares>span{grid-row:span 2;font-size:.85rem}.par{display:flex;align-items:center;gap:.4rem}
+.par i{display:block;height:12px;border-radius:0 4px 4px 0;min-width:2px}.par b{font-size:.78rem;font-weight:600;white-space:nowrap}
+.bd summary,.bpr{display:grid;grid-template-columns:minmax(84px,34%) 1fr auto;grid-template-areas:"l b v" "l s s";align-items:center;column-gap:10px;padding:10px 0;min-height:56px;cursor:pointer;list-style:none;font-variant-numeric:tabular-nums;text-align:left;background:none;border-left:0;border-right:0;border-bottom:0;color:var(--tx);font:inherit}
 .bd summary::-webkit-details-marker{display:none}
 .bl{grid-area:l;font-size:16px;font-weight:600;overflow-wrap:anywhere}
 .bt{grid-area:b;height:18px;border-radius:9px;background:var(--c2);overflow:hidden}
@@ -131,7 +145,7 @@ body.escribiendo .fijo{bottom:0}
 .bd[open] summary .bl{color:var(--c)}
 .bp{list-style:none;margin:0 0 10px;padding:8px 12px;border-radius:10px;background:var(--c2)}
 .bp li{display:grid;grid-template-columns:1fr auto;column-gap:10px;padding:6px 0;font-variant-numeric:tabular-nums}
-.bp li span{overflow-wrap:anywhere}.bp li small{grid-column:2;text-align:right;color:var(--g);font-size:14px}
+.bp li span{overflow-wrap:anywhere}.bp li small{grid-column:1/-1;text-align:right;color:var(--g);font-size:14px}
 .bpr:disabled{cursor:default;opacity:1}
 #rsout h3,#rsgen h3{margin:12px 0 8px;font-size:16px}
 /* Punto de equilibrio */
@@ -1880,23 +1894,26 @@ async function pintarCruces(yo,a,b,out){
   let html=`<div class="card"><h2>Cruces</h2><p class="sub">${perTxt[0].toUpperCase()+perTxt.slice(1)}${nd>1?` · ${nd} días`:""}${x.dias?` · ${x.dias} ${x.dias===1?"día":"días"} con ventas`:""}</p>
   <div class="kpi">${kp(clp(x.venta),"Vendido")}${kp(x.venta>0?`${pctVenta(x.merma,x.venta)}%`:"—","Merma sobre lo vendido")}${kp(x.cubre===null?"—":`${x.cubre}%`,"Gastos fijos cubiertos")}${kp(clp(x.despues),"Margen después de merma")}</div>
   ${x.sinCosto?`<p class="ayuda">${x.sinCosto===1?"1 venta no tiene":`${x.sinCosto} ventas no tienen`} costo de materia prima, así que el margen sale algo más alto de lo real.</p>`:""}</div>
-  <div class="card"><h2>Merma vs. ventas</h2><p class="sub">Lo que se perdió, a costo, comparado con lo vendido.</p><ul class="bp">
+  <div class="card"><h2>Merma vs. ventas</h2><p class="sub">Lo que se perdió, a costo, comparado con lo vendido.</p>${barrasHTML([{txt:"Vendido",v:x.venta,col:GC.serie},{txt:"Merma (a costo)",v:x.merma,col:GC.merma}])}<ul class="bp">
   ${fila("Vendido",clp(x.venta))}${fila("Merma (a costo)",clp(x.merma),sobreVenta(x.merma,x.venta))}</ul>
   ${x.venta>0 && pctVenta(x.merma,x.venta)>=10?`<p class="ayuda">La merma pasa del 10% de lo vendido. Vale la pena mirar qué productos se pierden más en la sección Merma.</p>`:""}</div>
-  <div class="card"><h2>Costos vs. ventas</h2><p class="sub">Cuánto de cada venta se va en materia prima y en merma.</p><ul class="bp">
+  <div class="card"><h2>Costos vs. ventas</h2><p class="sub">Cuánto de cada venta se va en materia prima y en merma.</p>${apiladaHTML(x.venta,[{txt:"Materia prima",v:x.costo,col:GC.mp},{txt:"Merma",v:x.merma,col:GC.merma}])}<ul class="bp">
   ${fila("Vendido",clp(x.venta))}${fila("Materia prima de lo vendido",clp(x.costo),sobreVenta(x.costo,x.venta))}${fila("Merma (a costo)",clp(x.merma),sobreVenta(x.merma,x.venta))}${fila("Queda después de materia prima y merma",clp(x.despues),sobreVenta(x.despues,x.venta))}</ul>
   <p class="ayuda">Aparte, en el periodo se anotaron ${clp(x.gastos)} en compras y gastos (${clp(x.mp)} de materia prima y ${clp(x.gen)} de gastos generales)${x.venta>0?`, ${sobreVenta(x.gastos,x.venta)}`:""}. Es el dinero que salió, no el costo de lo vendido.</p></div>
   <div class="card"><h2>Punto de equilibrio vs. ventas</h2><p class="sub">¿El margen de lo vendido cubre los gastos fijos de los días con ventas?</p>
-  ${x.fijos>0?`${barraPE(x.cubre||0)}<ul class="bp">${fila("Margen de lo vendido",clp(x.margen),"vendido menos materia prima")}${fila(`Gastos fijos (${x.dias} ${x.dias===1?"día":"días"})`,clp(x.fijos),`${clp(fijoDia())} por día`)}</ul><p class="ayuda">${difPE(x.margen,x.fijos)} para cubrir los gastos fijos.</p>`
+  ${x.fijos>0?`${barrasHTML([{txt:"Margen de lo vendido",v:x.margen,col:GC.serie},{txt:`Gastos fijos (${x.dias} ${x.dias===1?"día":"días"})`,v:x.fijos,col:GC.fijos}])}<ul class="bp">${fila("Margen de lo vendido",clp(x.margen),"vendido menos materia prima")}${fila(`Gastos fijos (${x.dias} ${x.dias===1?"día":"días"})`,clp(x.fijos),`${clp(fijoDia())} por día`)}</ul><p class="ayuda">${difPE(x.margen,x.fijos)} para cubrir los gastos fijos.</p>`
     : x.dias ? `<p class="ayuda">No hay gastos fijos anotados. Se anotan en Punto de equilibrio.</p>` : `<p class="ayuda">No hay ventas en el periodo.</p>`}</div>`;
   // Por día, semana o mes: vendido, merma y cuánto de los gastos fijos se cubrió.
   const gs=grupos(a,b);
   if(gs.length>1){ const en=(fs,g)=>fs.filter(f=>f.fecha>=g.desde&&f.fecha<=g.hasta);
     const vals=gs.map(g=>({ ...g, c:cruzar(en(ven,g),en(mer,g),en(gas,g)) })), porTxt=gs[0]?.dia?"Por día":gs[0]?.txt.startsWith("Semana")?"Por semana":"Por mes";
-    html+=`<div class="card"><h2>${porTxt}</h2><p class="sub">La barra es cuánto de los gastos fijos se cubrió. Toca ${gs[0]?.dia?"un día":"una fila"} para ver el detalle.</p>${vals.map(v=>{ const c=v.c;
+    const conFijos=vals.some(v=>v.c.fijos>0), cron=[...vals].reverse();
+    const graf=conFijos ? columnasSVG(cron.map(v=>({ lab:labCorta(v), v:v.c.cubre||0, t:`${v.txt}: ${v.c.cubre===null?"sin ventas":`cubre ${v.c.cubre}% de los gastos fijos`}` })),{ ref:{ v:100, txt:"Gastos fijos cubiertos 100%" }, fmt:pctFmt })
+      : columnasSVG(cron.map(v=>({ lab:labCorta(v), v:v.c.venta, t:`${v.txt}: ${clp(v.c.venta)} vendido` })));
+    html+=`<div class="card"><h2>${porTxt}</h2><p class="sub">${conFijos?"Cada barra es cuánto de los gastos fijos se cubrió; la línea punteada es el 100%.":"Cada barra es lo vendido."} Abajo, ${gs[0]?.dia?"cada día":"cada fila"} con su detalle.</p>${graf}${vals.map(v=>{ const c=v.c;
       const lista=c.n||c.merma?`<ul class="bp">${fila("Vendido",clp(c.venta))}${fila("Materia prima",clp(c.costo),sobreVenta(c.costo,c.venta))}${fila("Merma",clp(c.merma),sobreVenta(c.merma,c.venta))}${c.fijos>0?fila("Gastos fijos",clp(c.fijos),difPE(c.margen,c.fijos)):""}</ul>`:"";
       return `<details class="bd"><summary><span class="bl">${esc(v.txt)}</span>${c.cubre===null?barraRS(0):barraPE(c.cubre)}<b>${c.n?clp(c.venta):"—"}</b><small>${c.n?[c.cubre===null?"":`cubre ${c.cubre}%`, c.venta>0&&c.merma?`merma ${pctVenta(c.merma,c.venta)}%`:""].filter(Boolean).join(" · ")||"vendido":"Sin ventas"}</small></summary>${lista}</details>`; }).join("")}</div>`; }
-  out.innerHTML=html;
+  out.innerHTML=html; enlazarGraf(out);
 }
 // ---------- análisis en el Resumen (M6) ----------
 // Rentabilidad, productos, operación y comparación con periodos anteriores, todo con lo que ya se anota.
@@ -1950,7 +1967,7 @@ async function pintarAnalisis(yo,a,b,out){
   <div class="kpi">${kp(clp(x.venta),"Vendido")}${kp(x.mpct===null?"—":`${x.mpct}%`,"Margen bruto")}${kp(clp(x.utilidad),"Utilidad aprox.")}${kp(cv===null?"—":sg(cv),`Vendido vs. ${antesTxt}`)}</div>
   ${x.sinCosto?`<p class="ayuda">${x.sinCosto===1?"1 venta no tiene":`${x.sinCosto} ventas no tienen`} costo de materia prima, así que el margen sale algo más alto de lo real.</p>`:""}</div>`;
   // Rentabilidad
-  html+=`<div class="card"><h2>Rentabilidad</h2><p class="sub">Lo que queda de lo vendido después de cada costo.</p><ul class="bp">
+  html+=`<div class="card"><h2>Rentabilidad</h2><p class="sub">Lo que queda de lo vendido después de cada costo.</p>${apiladaHTML(x.venta,[{txt:"Materia prima",v:x.costo,col:GC.mp},{txt:"Merma",v:x.merma,col:GC.merma},{txt:"Gastos fijos",v:x.fijos,col:GC.fijos}])}<ul class="bp">
   ${fila("Vendido",clp(x.venta))}${fila("Materia prima de lo vendido",clp(x.costo),sobreVenta(x.costo,x.venta))}${fila("Margen bruto",clp(x.margen),sobreVenta(x.margen,x.venta))}
   ${fila("Merma (a costo)",clp(x.merma),sobreVenta(x.merma,x.venta))}${fila(`Gastos fijos (${x.dias} ${x.dias===1?"día":"días"})`,clp(x.fijos),x.fijos>0?`${clp(fijoDia())} por día`:"no hay gastos fijos anotados")}
   ${fila("Utilidad aprox.",clp(x.utilidad),sobreVenta(x.utilidad,x.venta))}</ul>
@@ -1959,7 +1976,7 @@ async function pintarAnalisis(yo,a,b,out){
   <p class="ayuda">La utilidad es aproximada: usa los gastos fijos por día de venta, como Punto de equilibrio. Los sueldos pagados son los gastos con categoría Servicio humano.</p></div>`;
   // Comparación con antes
   const comp=(t,ah,an,fmt=clp)=>`<li><span>${t}</span><b>${fmt(ah)}</b><small>antes ${fmt(an)}${cambioTxt(ah,an)===null?"":` · ${sg(cambioTxt(ah,an))}`}</small></li>`;
-  html+=`<div class="card"><h2>Comparado con antes</h2><p class="sub">Este periodo contra ${antesTxt} (${diaTxt(a0)} al ${diaTxt(b0)}).</p><ul class="bp">
+  html+=`<div class="card"><h2>Comparado con antes</h2><p class="sub">Este periodo contra ${antesTxt} (${diaTxt(a0)} al ${diaTxt(b0)}).</p>${pareadasHTML([{txt:"Vendido",ahora:x.venta,antes:y.venta},{txt:"Margen bruto",ahora:x.margen,antes:y.margen},{txt:"Merma",ahora:x.merma,antes:y.merma}],antesTxt)}<ul class="bp">
   ${comp("Vendido",x.venta,y.venta)}${comp("Margen bruto",x.margen,y.margen)}${comp("Merma (a costo)",x.merma,y.merma)}${comp("Utilidad aprox.",x.utilidad,y.utilidad)}
   ${comp("Días con ventas",x.dias,y.dias,String)}${comp("Vendido por día con ventas",x.dias?x.venta/x.dias:0,y.dias?y.venta/y.dias:0)}</ul>
   ${z.n?`<h3>Mismo periodo del año pasado</h3><ul class="bp">${comp("Vendido",x.venta,z.venta)}</ul>`:`<p class="ayuda">Todavía no hay ventas anotadas del mismo periodo del año pasado para comparar.</p>`}</div>`;
@@ -1974,15 +1991,57 @@ async function pintarAnalisis(yo,a,b,out){
       return `<details class="bd"><summary><span class="bl">${esc(p.nombre)}</span>${barraRS(p.venta/mx*100,"ventas")}<b>${p.venta?clp(p.venta):"—"}</b><small>${[p.venta?`${pctVenta(p.venta,x.venta)}% del total`:"sin ventas", p.mpct===null?"":`margen ${p.mpct}%`].filter(Boolean).join(" · ")}</small></summary>${lista}</details>`; }).join("")}
     ${x.prods.length>20?`<p class="ayuda">Se muestran los 20 con más ventas de ${x.prods.length}.</p>`:""}</div>`;
     const baja=bajanSalida(x,y);
-    if(baja.length) html+=`<div class="card"><h2>Se venden menos</h2><p class="sub">Productos que vendieron 30% o menos que ${antesTxt}.</p><ul class="bp">${baja.slice(0,10).map(o=>fila(esc(o.nombre),clp(o.ahora),`antes ${clp(o.antes)} · ${sg(o.cambio)}`)).join("")}</ul></div>`; }
+    if(baja.length) html+=`<div class="card"><h2>Se venden menos</h2><p class="sub">Productos que vendieron 30% o menos que ${antesTxt}.</p>${pareadasHTML(baja.slice(0,6).map(o=>({ txt:o.nombre, ahora:o.ahora, antes:o.antes })),antesTxt)}<ul class="bp">${baja.slice(0,10).map(o=>fila(esc(o.nombre),clp(o.ahora),`antes ${clp(o.antes)} · ${sg(o.cambio)}`)).join("")}</ul></div>`; }
   // Operación: días de la semana y horas
-  if(x.n){ const sem=x.sem.map(d=>({ ...d, prom:d.dias.size?d.venta/d.dias.size:0 })), ms=Math.max(...sem.map(d=>d.prom),0)||1;
-    html+=`<div class="card"><h2>Por día de la semana</h2><p class="sub">Lo vendido en promedio cada vez que tocó ese día.</p>${sem.map(d=>`<div class="bpr fija"><span class="bl">${d.txt}</span>${barraRS(d.prom/ms*100,"ventas")}<b>${d.dias.size?clp(d.prom):"—"}</b><small>${d.dias.size?`${d.dias.size} ${d.dias.size===1?"día":"días"}`:"sin ventas"}</small></div>`).join("")}</div>`;
-    if(x.hora.length){ const mh=Math.max(...x.hora.map(h=>h[1]))||1;
-      html+=`<div class="card"><h2>Por hora</h2><p class="sub">Según la hora en que se anotó cada venta. Si se anotan al final del día, esta parte no dice mucho.</p>${x.hora.map(([h,v])=>`<div class="bpr fija"><span class="bl">${String(h).padStart(2,"0")}:00 a ${String(h+1).padStart(2,"0")}:00</span>${barraRS(v/mh*100,"ventas")}<b>${clp(v)}</b><small>${pctVenta(v,x.venta)}%</small></div>`).join("")}</div>`; } }
+  if(x.n){ const sem=x.sem.map(d=>({ ...d, prom:d.dias.size?d.venta/d.dias.size:0 }));
+    html+=`<div class="card"><h2>Por día de la semana</h2><p class="sub">Lo vendido en promedio cada vez que tocó ese día.</p>${columnasSVG(sem.map(d=>({ lab:d.txt.slice(0,3), v:d.prom, t:d.dias.size?`${d.txt}: ${clp(d.prom)} en promedio, ${d.dias.size} ${d.dias.size===1?"día":"días"}`:`${d.txt}: sin ventas` })))}</div>`;
+    if(x.hora.length){ const hm=new Map(x.hora), h0=x.hora[0][0], h1=x.hora[x.hora.length-1][0], hs=[];
+      for(let h=h0;h<=h1;h++) hs.push({ lab:String(h), v:hm.get(h)||0, t:`${String(h).padStart(2,"0")}:00 a ${String(h+1).padStart(2,"0")}:00: ${clp(hm.get(h)||0)}, ${pctVenta(hm.get(h)||0,x.venta)}% de lo vendido` });
+      html+=`<div class="card"><h2>Por hora</h2><p class="sub">Según la hora en que se anotó cada venta. Si se anotan al final del día, esta parte no dice mucho.</p>${columnasSVG(hs)}</div>`; } }
   html+=`<p class="ayuda card">Todavía no se puede mostrar: ticket promedio (las ventas se anotan por producto, no por boleta), rotación del inventario (falta el valor del inventario), ventas por hora trabajada (faltan las horas) y retorno de la inversión (falta el monto invertido). La estacionalidad se verá cuando haya más de un año de datos.</p>`;
-  out.innerHTML=html;
+  out.innerHTML=html; enlazarGraf(out);
 }
+// ---------- gráficos del Resumen (Cruces y Análisis) ----------
+// Barras en SVG y HTML, sin librerías. Colores fijos por lo que representan (validados para daltonismo):
+// materia prima café, merma azul, gastos fijos ámbar. Cada gráfico lleva etiquetas visibles y, debajo, la lista
+// con los números (la misma información en texto). Al tocar una barra, su valor aparece bajo el gráfico.
+const GC = { mp:"#9c5a2a", merma:"#2a8fb0", fijos:"#c98a1a", serie:"#9c5a2a", antes:"#2a8fb0" };
+const escA = x => esc(x).replace(/"/g,"&quot;");
+// Barra apilada de costos sobre lo vendido: cada parte es % de lo vendido; lo que sobra queda vacío y se rotula.
+// Si los costos pasan lo vendido, la barra se alarga y una línea marca dónde termina lo vendido.
+function apiladaHTML(venta, partes){
+  if(!(venta>0)) return "";
+  const tot=partes.reduce((s,p)=>s+p.v,0), escala=Math.max(venta,tot), w=v=>v/escala*100, queda=venta-tot;
+  const segs=partes.filter(p=>p.v>0).map((p,i,a)=>`<i style="width:${w(p.v).toFixed(2)}%;background:${p.col}${i===a.length-1?";border-radius:0 4px 4px 0":""}" data-t="${escA(`${p.txt}: ${clp(p.v)}, ${pctVenta(p.v,venta)}% de lo vendido`)}"></i>`).join("");
+  const ley=partes.filter(p=>p.v>0).map(p=>`<span><b style="background:${p.col}"></b>${esc(p.txt)} ${pctVenta(p.v,venta)}%</span>`).join("");
+  return `<div class="graf"><div class="apil" role="img" aria-label="${escA(partes.map(p=>`${p.txt} ${pctVenta(p.v,venta)}%`).join(", "))} de lo vendido">${segs}${tot>venta?`<s style="left:${w(venta).toFixed(2)}%"></s>`:""}</div>
+  <div class="ley">${ley}<span class="queda">${queda>=0?`Queda ${pctVenta(queda,venta)}%`:`Faltan ${clp(-queda)}`}</span></div><p class="gcap" aria-live="polite"></p></div>`; }
+// Columnas verticales de una sola serie. items: [{ lab, v, t }]. ref: { v, txt } dibuja una línea punteada.
+function columnasSVG(items, { ref=null, fmt=clp, alto=170 }={}){
+  if(!items.length) return "";
+  const W=340, H=alto, top=18, bot=26, n=items.length, max=Math.max(...items.map(x=>x.v), ref?ref.v:0, 0)||1, ph=H-top-bot;
+  const slot=W/n, bw=Math.min(24, slot*0.62), y=v=>top+ph-Math.max(0,v)/max*ph, cada=Math.ceil(n/12);
+  const iMax=items.reduce((m,x,i)=>x.v>items[m].v?i:m,0);
+  const barras=items.map((x,i)=>{ const cx=slot*i+slot/2, x0=cx-bw/2, y0=y(x.v), h=top+ph-y0, r=Math.min(4,h);
+    const d=h>0?`M${x0},${top+ph}V${y0+r}Q${x0},${y0} ${x0+r},${y0}H${x0+bw-r}Q${x0+bw},${y0} ${x0+bw},${y0+r}V${top+ph}Z`:"";
+    return `<g data-t="${escA(x.t||`${x.lab}: ${fmt(x.v)}`)}"><rect x="${slot*i}" y="${top}" width="${slot}" height="${ph}" fill="transparent"/>${d?`<path d="${d}" fill="${GC.serie}"/>`:""}
+      ${i%cada===0||i===n-1?`<text x="${cx}" y="${H-8}" text-anchor="middle" class="gx">${esc(x.lab)}</text>`:""}
+      ${i===iMax&&x.v>0?`<text x="${cx}" y="${Math.max(12,y0-5)}" text-anchor="middle" class="gv">${esc(fmt(x.v))}</text>`:""}</g>`; }).join("");
+  const linea = ref && ref.v>0 ? `<line x1="0" x2="${W}" y1="${y(ref.v)}" y2="${y(ref.v)}" class="gref"/><text x="${W}" y="${y(ref.v)-4}" text-anchor="end" class="gr">${esc(ref.txt)}</text>` : "";
+  return `<div class="graf"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${escA(items.map(x=>`${x.lab} ${fmt(x.v)}`).join(", "))}"><line x1="0" x2="${W}" y1="${top+ph}" y2="${top+ph}" class="gbase"/>${barras}${linea}</svg><p class="gcap" aria-live="polite">Toca una barra para ver su valor.</p></div>`; }
+// Barras horizontales pareadas: este periodo contra el anterior, en la misma escala.
+function pareadasHTML(filas, antesTxt){
+  const max=Math.max(...filas.flatMap(f=>[f.ahora,f.antes]),0)||1, w=v=>Math.max(0,v)/max*100;
+  const barra=(v,col,t)=>`<div class="par"><i style="width:${w(v).toFixed(2)}%;background:${col}" data-t="${escA(t)}"></i><b>${clp(v)}</b></div>`;
+  return `<div class="graf"><div class="ley"><span><b style="background:${GC.serie}"></b>Este periodo</span><span><b style="background:${GC.antes}"></b>${esc(antesTxt[0].toUpperCase()+antesTxt.slice(1))}</span></div>
+  ${filas.map(f=>`<div class="pares"><span>${esc(f.txt)}</span>${barra(f.ahora,GC.serie,`${f.txt}, este periodo: ${clp(f.ahora)}`)}${barra(f.antes,GC.antes,`${f.txt}, ${antesTxt}: ${clp(f.antes)}`)}</div>`).join("")}<p class="gcap" aria-live="polite"></p></div>`; }
+// Barras horizontales sueltas, en la misma escala: [{ txt, v, col }]. El nombre arriba y el monto al lado.
+function barrasHTML(filas){
+  const max=Math.max(...filas.map(f=>f.v),0)||1;
+  return `<div class="graf">${filas.map(f=>`<div class="hb"><span>${esc(f.txt)}</span><div class="par"><i style="width:${(Math.max(0,f.v)/max*100).toFixed(2)}%;background:${f.col}" data-t="${escA(`${f.txt}: ${clp(f.v)}`)}"></i><b>${clp(f.v)}</b></div></div>`).join("")}<p class="gcap" aria-live="polite"></p></div>`; }
+function enlazarGraf(root){ root.querySelectorAll(".graf").forEach(g=>g.onclick=e=>{ const m=e.target.closest("[data-t]"); const cap=g.querySelector(".gcap"); if(m&&cap) cap.textContent=m.dataset.t; }); }
+const labCorta = g => g.dia ? String(fechaD(g.desde).getDate()) : g.txt.startsWith("Semana") ? diaTxt(g.desde).replace(/^\S+ /,"").split(" ").slice(0,2).join(" ").replace(/ de$/,"") : fechaD(g.desde).toLocaleDateString("es-CL",{ month:"short" }).replace(".","");
+const pctFmt = v => `${Math.round(v)}%`;
 async function resumen(){
   const per=PERIODOS.map(([v,t])=>`<label><input type="radio" name="rsper" value="${v}"${RS.per===v?" checked":""}><span>${t}</span></label>`).join("");
   $("#main").innerHTML = `<div class="card"><h2>Resumen</h2>
