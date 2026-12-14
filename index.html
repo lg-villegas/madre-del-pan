@@ -503,7 +503,7 @@ function loginView(){
 // donde se pueden ir sumando secciones sin cargar la barra.
 const TABS = [["ventas","Ventas"],["produccion","Producción"],["mermas","Mermas"],["compras","Compras / Gastos"],["resumen","Resumen"]];
 const CORTO = { compras:"Compras" };
-const MAS = [["recetario","Recetario","Recetas, ingredientes y lo que cuestan"],["categorias","Categorías de gasto","Editar la lista y ver lo que la app aprendió"],["importar","Importar historial","Subir ventas o producción desde un archivo"],["equipo","Equipo","Invitar o quitar personas"]];
+const MAS = [["recetario","Recetario","Recetas, ingredientes y lo que cuestan"],["inventario","Inventario","Lo que hay de cada ingrediente, conteos y salidas"],["categorias","Categorías de gasto","Editar la lista y ver lo que la app aprendió"],["importar","Importar historial","Subir ventas o producción desde un archivo"],["equipo","Equipo","Invitar o quitar personas"]];
 function tabsVisibles(){ return TABS.filter(t=>t[0]!=="resumen"||gestor()); }
 function masVisibles(){ return MAS.filter(t=>(!["importar","categorias"].includes(t[0])||gestor())&&(t[0]!=="equipo"||S.rol==="dueno")); }
 function barra(){
@@ -511,7 +511,7 @@ function barra(){
   const b=t=>`<button data-t="${t[0]}" class="${on(t)?"on":""}"${on(t)?' aria-current="page"':""}>${CORTO[t[0]]||t[1]}</button>`;
   return `<nav class="tabs" aria-label="Secciones">${tabsVisibles().map(b).join("")}</nav>`;
 }
-function irA(t){ if(t==="recetario") Object.assign(RC,{ vista:"recetas", id:null, insumo:null, ed:null }); S.tab=t; appView(); window.scrollTo(0,0); }
+function irA(t){ if(t==="recetario") Object.assign(RC,{ vista:"recetas", id:null, insumo:null, ed:null }); if(t==="inventario") INV.id=null; S.tab=t; appView(); window.scrollTo(0,0); }
 function abrirMas(){
   const cont=document.createElement("div");
   cont.innerHTML=`<div class="velo"></div><div class="hoja" role="dialog" aria-modal="true" aria-label="Más secciones"><h2>Más</h2>${masVisibles().map(t=>`<button data-t="${t[0]}" class="${S.tab===t[0]?"on":""}"${S.tab===t[0]?' aria-current="page"':""}>${t[1]}<small>${t[2]}</small></button>`).join("")}<button class="salir">Salir de la cuenta</button><button class="cerrar">Cerrar</button></div>`;
@@ -542,7 +542,7 @@ function appView(){
   pintarCola();
   document.querySelectorAll("nav.tabs button[data-t]").forEach(b=>b.onclick=()=>irA(b.dataset.t));
   const bm=$("#bmas"); if(bm) bm.onclick=abrirMas;
-  ({ventas,produccion,mermas,compras,resumen,recetario,importar,equipo,equilibrio,categorias})[S.tab]();
+  ({ventas,produccion,mermas,compras,resumen,recetario,importar,equipo,equilibrio,categorias,inventario})[S.tab]();
 }
 const insOpts = () => `<datalist id="dli">${S.insumos.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>`;
 function findProd(txt){ const n=norm(txt); return S.productos.find(p=>norm(p.nombre)===n); }
@@ -569,7 +569,7 @@ const NOMBRE_TABLA = { ventas:["la venta","Venta"], produccion:["la producción"
 // (restricción <tabla>_pkey) y eso, y solo eso, se toma como "ya guardado". Cualquier otro error deja
 // el registro en la cola y se avisa. Cada registro se envía solo con la cuenta de quien lo guardó.
 const COLA_KEY = "mdp-cola-v1", CUENTA_KEY = "mdp-cuenta-v1";
-const PALABRA = { ventas:["venta","ventas"], produccion:["producción","producciones"], mermas:["merma","mermas"], compras:["compra","compras"] };
+const PALABRA = { ventas:["venta","ventas"], produccion:["producción","producciones"], mermas:["merma","mermas"], compras:["compra","compras"], inventario_conteos:["conteo","conteos"], inventario_salidas:["salida de ingrediente","salidas de ingredientes"] };
 const leerJSON = k => { try{ return JSON.parse(localStorage.getItem(k)); }catch{ return null; } };
 const leerCola = () => { const c=leerJSON(COLA_KEY); return Array.isArray(c)?c:[]; };
 function escribirCola(c){ try{ localStorage.setItem(COLA_KEY, JSON.stringify(c)); return true; }catch{ return false; } }
@@ -1428,6 +1428,108 @@ async function guardarBoleta(){
   if(data?.precios) await recargarRecetario();
   toast(`Boleta guardada: ${data?.compras??ls.length} ${(data?.compras??ls.length)===1?"gasto":"gastos"}${data?.precios?` y ${data.precios} ${data.precios===1?"precio actualizado":"precios actualizados"}`:""}`);
   compras(); window.scrollTo(0,0);
+}
+// ---------- inventario de ingredientes (M2) ----------
+// Lo que hay de cada ingrediente = último conteo + compras que llegaron a Inventario después − salidas
+// anotadas después (T2.1–T2.3). Sin un conteo no se sabe cuánto hay: el primer paso es contar.
+// Todo va en la unidad base del ingrediente (g, ml o unidad), como el Recetario. Las compras se guardan en
+// paquetes del ingrediente, así que suman paquetes × presentación. Las compras con destino Stock o Solo gasto
+// no suman. Aviso de inventario bajo (T2.4): cuando lo que hay llega al mínimo del ingrediente.
+const INV = { id:null, buscar:"" };
+const MOTIVO_SAL = { produccion:"Producción", merma:"Merma", traspaso_stock:"Pasó a Stock", otro:"Otro" };
+const despuesDe = (f, ref) => !ref || f.fecha>ref.fecha || (f.fecha===ref.fecha && String(f.created_at)>String(ref.created_at));
+async function leerTodo(hacer){ const todo=[];
+  for(let n=0;n<50;n++){ const { data, error } = await hacer().range(n*1000,n*1000+999); if(error) throw error; todo.push(...(data||[])); if(!data || data.length<1000) break; }
+  return todo; }
+async function datosInventario(){
+  const [ins, con] = await Promise.all([
+    leerTodo(()=>sb.from("insumos").select("id,nombre,categoria,unidad_base,presentacion,costo_presentacion,costo_unitario,stock_minimo,controla_stock").eq("activo",true).order("nombre")),
+    leerTodo(()=>sb.from("inventario_conteos").select("id,fecha,insumo_id,cantidad,notas,created_at").order("fecha",{ascending:false}).order("created_at",{ascending:false})) ]);
+  const ult=new Map(); for(const c of con) if(!ult.has(c.insumo_id)) ult.set(c.insumo_id,c);
+  const desde=[...ult.values()].reduce((m,c)=>!m||c.fecha<m?c.fecha:m,null);
+  let comp=[], sal=[];
+  if(desde) [comp, sal] = await Promise.all([
+    leerTodo(()=>sb.from("compras").select("id,fecha,insumo_id,cantidad,destino,concepto,created_at").not("insumo_id","is",null).gte("fecha",desde).order("fecha")),
+    leerTodo(()=>sb.from("inventario_salidas").select("id,fecha,insumo_id,cantidad,motivo,notas,created_at").gte("fecha",desde).order("fecha")) ]);
+  const porIns = fs => { const m=new Map(); for(const f of fs){ if(!m.has(f.insumo_id)) m.set(f.insumo_id,[]); m.get(f.insumo_id).push(f); } return m; };
+  const C=porIns(comp.filter(f=>f.destino!=="stock" && f.destino!=="gasto")), Sa=porIns(sal);
+  return ins.map(i=>{ const c=ult.get(i.id)||null, pres=Number(i.presentacion)||0;
+    const llegaron=(C.get(i.id)||[]).filter(f=>despuesDe(f,c)), salieron=(Sa.get(i.id)||[]).filter(f=>despuesDe(f,c));
+    const entra=llegaron.reduce((s,f)=>s+(Number(f.cantidad)||0)*pres,0), sale=salieron.reduce((s,f)=>s+(Number(f.cantidad)||0),0);
+    const hay=c ? Number(c.cantidad)+entra-sale : null, min=Number(i.stock_minimo)||0;
+    return { i, conteo:c, llegaron, salieron, entra, sale, hay, min, bajo:hay!==null && min>0 && hay<=min };
+  });
+}
+const hayTxt = x => x.hay===null ? "Sin contar todavía" : x.hay<0 ? `Faltan ${cantIng(-x.hay,x.i.unidad_base)} según lo anotado` : cantIng(x.hay,x.i.unidad_base);
+async function inventario(){
+  $("#main").innerHTML=`<div class="card"><h2>Inventario</h2><p class="sub">Cargando…</p></div>`;
+  if(!enLinea()){ $("#main").innerHTML=`<div class="card"><h2>Inventario</h2><p class="sub">Sin señal no se puede calcular lo que hay. Vuelve a abrir esta sección cuando haya señal.</p></div>`; return; }
+  let datos; try{ datos=await datosInventario(); }
+  catch(e){ if(S.tab==="inventario") $("#main").innerHTML=`<div class="card"><h2>Inventario</h2><div class="msg err">No se pudo leer el inventario: ${esc(motivo(e))}.</div></div>`; return; }
+  if(S.tab!=="inventario") return;
+  const x=INV.id && datos.find(d=>d.i.id===INV.id);
+  if(x) return detalleInventario(x);
+  INV.id=null; listaInventario(datos);
+}
+function listaInventario(datos){
+  const bajos=datos.filter(d=>d.bajo), contados=datos.filter(d=>d.hay!==null && !d.bajo), sin=datos.filter(d=>d.hay===null);
+  const fila=d=>`<div class="item" data-n="${esc(norm(d.i.nombre))}"><div>${esc(d.i.nombre)}<small>${esc(hayTxt(d))}${d.min>0?` · mínimo ${esc(cantIng(d.min,d.i.unidad_base))}`:""}${d.conteo?` · contado ${esc(fechaTxt(d.conteo.fecha))}`:""}</small></div><button class="ir" type="button" data-i="${d.i.id}">Ver</button></div>`;
+  const grupo=(t,ds)=>ds.length?`<h3 class="grupo">${t}</h3>${ds.map(fila).join("")}`:"";
+  $("#main").innerHTML=`<div class="card"><h2>Inventario</h2><p class="sub">Lo que hay de cada ingrediente: el último conteo, más lo que llegó en compras, menos lo que se sacó.</p>
+  ${bajos.length?`<div class="msg err">Queda poco de ${bajos.length===1?"1 ingrediente":`${bajos.length} ingredientes`}: ${esc(bajos.map(d=>d.i.nombre).join(", "))}.</div>`:""}
+  ${!contados.length && !bajos.length?`<p class="ayuda">Todavía no hay ingredientes contados. Toca uno y anota cuánto hay: desde ahí la app suma las compras y resta las salidas.</p>`:""}
+  <label for="ib">Buscar ingrediente</label><input id="ib" class="buscar" autocomplete="off" placeholder="Ej: Harina" value="${esc(INV.buscar)}"></div>
+  <div class="card" id="ilis">${grupo("Queda poco",bajos)}${grupo("Contados",contados)}${grupo("Sin contar todavía",sin)}<p class="sub hide" id="inada">No hay ingredientes con ese nombre.</p></div>`;
+  const filtrar=()=>{ INV.buscar=$("#ib").value; const q=norm(INV.buscar); let n=0;
+    document.querySelectorAll("#ilis .item").forEach(el=>{ const v=!q||el.dataset.n.includes(q); el.classList.toggle("hide",!v); if(v) n++; });
+    document.querySelectorAll("#ilis h3.grupo").forEach(h=>{ let el=h.nextElementSibling, alguno=false; while(el && el.classList.contains("item")){ if(!el.classList.contains("hide")) alguno=true; el=el.nextElementSibling; } h.classList.toggle("hide",!alguno); });
+    $("#inada").classList.toggle("hide",n>0); };
+  $("#ib").oninput=filtrar; filtrar();
+  document.querySelectorAll("#ilis [data-i]").forEach(b=>b.onclick=()=>{ INV.id=b.dataset.i; inventario(); window.scrollTo(0,0); });
+}
+function detalleInventario(d){
+  const i=d.i, u=i.unidad_base, ops=unidadesDe(i);
+  const uSel=id=>`<select id="${id}">${ops.map(o=>`<option value="${o[0]}">${esc(o[1])}</option>`).join("")}</select>`;
+  const movs=[...d.llegaron.map(f=>({ f:f.fecha, c:f.created_at, t:`Llegó en compra: ${f.concepto||i.nombre}`, q:(Number(f.cantidad)||0)*(Number(i.presentacion)||0), s:1 })),
+    ...d.salieron.map(f=>({ f:f.fecha, c:f.created_at, t:`Salida: ${MOTIVO_SAL[f.motivo]||"Otro"}${f.notas?` (${f.notas})`:""}`, q:Number(f.cantidad)||0, s:-1 }))]
+    .sort((a,b)=>b.f.localeCompare(a.f)||String(b.c).localeCompare(String(a.c))).slice(0,15);
+  $("#main").innerHTML=`<div class="card"><button class="volver" id="iv" type="button">${ICO_VOLVER}<span>Volver al inventario</span></button>
+  <h2>${esc(i.nombre)}</h2>${d.bajo?`<div class="msg err">Queda poco: está en el mínimo o bajo él.</div>`:""}
+  <div class="kpi"><div><b>${esc(hayTxt(d))}</b><span>Hay ahora</span></div><div><b>${d.min>0?esc(cantIng(d.min,u)):"Sin mínimo"}</b><span>Mínimo para avisar</span></div></div>
+  ${d.conteo?`<p class="ayuda">Contado ${esc(fechaTxt(d.conteo.fecha))}: ${esc(cantIng(d.conteo.cantidad,u))}. Llegó en compras: ${esc(cantIng(d.entra,u))}. Salió: ${esc(cantIng(d.sale,u))}.</p>`
+    :`<p class="ayuda">Todavía no se ha contado. Anota abajo cuánto hay y desde ahí la app suma las compras y resta las salidas.</p>`}
+  ${d.hay!==null && d.hay<0?`<p class="ayuda">Salió más de lo que había según lo anotado. Conviene contarlo de nuevo.</p>`:""}</div>
+  <form class="card" id="fic" novalidate><h2>Contar ahora</h2><p class="sub">Lo que hay de verdad en bodega. Reemplaza el cálculo desde hoy.</p>
+  <div class="row"><div><label for="icq">Cantidad</label><input id="icq" type="number" inputmode="decimal" min="0" step="any"></div><div><label for="icu">Unidad</label>${uSel("icu")}</div></div>
+  <label for="icn">Nota <span class="opcional">(opcional)</span></label><input id="icn" maxlength="200" autocomplete="off">
+  <button class="btn" id="bic" type="submit">Guardar conteo</button></form>
+  <form class="card" id="fis" novalidate><h2>Anotar una salida</h2><p class="sub">Lo que se saca de bodega para producir, lo que se perdió o lo que pasa a la venta.</p>
+  <div class="row"><div><label for="isq">Cantidad</label><input id="isq" type="number" inputmode="decimal" min="0" step="any"></div><div><label for="isu">Unidad</label>${uSel("isu")}</div></div>
+  <fieldset class="pagos"><legend>Para qué</legend>${Object.entries(MOTIVO_SAL).map(([k,t],n)=>chipHTML("ism",k,t,n===0)).join("")}</fieldset>
+  <label for="isn">Nota <span class="opcional">(opcional)</span></label><input id="isn" maxlength="200" autocomplete="off">
+  <button class="btn" id="bis" type="submit">Guardar salida</button></form>
+  ${gestor()?`<form class="card" id="fim" novalidate><h2>Mínimo para avisar</h2><p class="sub">Cuando lo que hay llegue a esta cantidad, el inventario avisa que queda poco. Deja 0 para no avisar.</p>
+  <div class="row"><div><label for="imq">Cantidad</label><input id="imq" type="number" inputmode="decimal" min="0" step="any" value="${d.min>0?esc(String(u==="unidad"?d.min:d.min/1000)):""}"></div><div><label for="imu">Unidad</label>${uSel("imu")}</div></div>
+  <button class="btn sec" id="bim" type="submit">Guardar mínimo</button></form>`:""}
+  <div class="card"><h2>Movimientos desde el conteo</h2>${movs.length?movs.map(m=>`<div class="item"><div>${esc(m.t)}<small>${esc(fechaTxt(m.f))}</small></div><b>${m.s>0?"+":"−"}${esc(cantIng(m.q,u))}</b></div>`).join(""):`<p class="sub">${d.conteo?"Nada desde el último conteo.":"Aparecen después del primer conteo."}</p>`}</div>`;
+  // El mínimo se muestra en kilos o litros si el ingrediente va en g o ml.
+  if(gestor() && u!=="unidad" && $("#imu")) $("#imu").value = u==="g"?"kg":"l";
+  const base=(q,uu)=>{ const c=convertir(i,q,uu); return c ? redondo3(c.base) : null; };
+  $("#iv").onclick=()=>{ INV.id=null; inventario(); window.scrollTo(0,0); };
+  $("#fic").onsubmit=async e=>{ e.preventDefault(); const q=$("#icq").value;
+    if(q==="" || !(Number(q)>=0)) return toast("Falta cuánto hay.");
+    const b=Number(q)===0 ? 0 : base(q,$("#icu").value); if(b===null) return toast("No se pudo convertir esa unidad. Prueba con otra.");
+    if(await guardar($("#bic"),"inventario_conteos",{ fecha:hoy(), insumo_id:i.id, cantidad:b, notas:$("#icn").value.trim()||null }, `Conteo guardado: ${i.nombre}, ${cantIng(b,u)}`) && S.tab==="inventario") inventario(); };
+  $("#fis").onsubmit=async e=>{ e.preventDefault(); const b=base($("#isq").value,$("#isu").value);
+    if(!(b>0)) return toast("Falta cuánto salió.");
+    if(await guardar($("#bis"),"inventario_salidas",{ fecha:hoy(), insumo_id:i.id, cantidad:b, motivo:document.querySelector("input[name=ism]:checked")?.value||"produccion", notas:$("#isn").value.trim()||null }, `Salida guardada: ${i.nombre}, ${cantIng(b,u)}`) && S.tab==="inventario") inventario(); };
+  if($("#fim")) $("#fim").onsubmit=async e=>{ e.preventDefault(); const q=$("#imq").value, b=q===""||Number(q)===0 ? 0 : base(q,$("#imu").value);
+    if(b===null || !(b>=0)) return toast("Revisa la cantidad del mínimo.");
+    $("#bim").disabled=true;
+    const { error } = await sb.from("insumos").update({ stock_minimo:b||null, controla_stock:b>0 }).eq("id",i.id);
+    if($("#bim")) $("#bim").disabled=false;
+    if(error) return toast(`No se pudo guardar el mínimo: ${esRed(error)?"se cortó la señal":motivo(error)}.`);
+    toast(b>0?`Mínimo de ${i.nombre}: ${cantIng(b,u)}`:`${i.nombre} ya no avisa cuando queda poco`); inventario(); };
 }
 // ---------- categorías de gasto (Más) ----------
 // La lista que usan Compras y el Resumen (T1.1): se puede agregar, renombrar, ocultar y marcar si cuenta como
