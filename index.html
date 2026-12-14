@@ -1723,10 +1723,11 @@ function pintarCategorias(){
 // Gastos va aparte (pintarGastos): se agrupa por categoría, no por producto.
 const RS = { sec:"ventas", per:"7", desde:"", hasta:"", prod:"", medida:{}, cache:new Map(), nombres:null, n:0 };
 const SECC = {
-  ventas:     { tit:"Ventas",     tabla:"ventas",     cols:"fecha,producto_id,cantidad,total",                      din:"total",       verbo:"vendido",   dinTxt:"Vendido",          medida:"dinero" },
+  ventas:     { tit:"Ventas",     tabla:"ventas",     cols:"fecha,producto_id,cantidad,total,costo_unitario",       din:"total",       verbo:"vendido",   dinTxt:"Vendido",          medida:"dinero" },
   produccion: { tit:"Producción", tabla:"produccion", cols:"fecha,producto_id,cantidad,costo_total",                din:"costo_total", verbo:"producido", dinTxt:"Costo de materia prima", medida:"cantidad" },
   mermas:     { tit:"Merma",      tabla:"mermas",     cols:"fecha,producto_id,producto_texto,cantidad,costo_total", din:"costo_total", verbo:"perdido",   dinTxt:"Pérdida aprox.",   medida:"cantidad" },
-  gastos:     { tit:"Gastos",     tabla:"compras",    cols:"fecha,tipo,concepto,categoria,cantidad,total",           din:"total",       verbo:"gastado",   dinTxt:"Gastado",          medida:"dinero" } };
+  gastos:     { tit:"Gastos",     tabla:"compras",    cols:"fecha,tipo,concepto,categoria,cantidad,total",           din:"total",       verbo:"gastado",   dinTxt:"Gastado",          medida:"dinero" },
+  cruces:     { tit:"Cruces",     tabla:null } };
 const PERIODOS = [["hoy","Hoy"],["ayer","Ayer"],["5","Últimos 5 días"],["7","Últimos 7 días"],["semana","Esta semana"],["mes","Este mes"],["trim","Este trimestre"],["sem","Este semestre"],["anio","Este año"],["otro","Elegir fechas"]];
 const isoD = x => x.toLocaleDateString("sv");
 const fechaD = t => { const [a,m,d]=t.split("-").map(Number); return new Date(a,m-1,d); };
@@ -1819,6 +1820,49 @@ async function pintarGastos(yo,a,b,out){
       return `<details class="bd"><summary><span class="bl">${esc(v.txt)}</span>${barraRS(v.s.din/mx*100,"gastos")}<b>${v.s.n?clp(v.s.din):"—"}</b><small>${v.s.n?(v.s.n===1?"1 compra":`${v.s.n} compras`):"Sin gastos"}</small></summary>${lista?`<ul class="bp">${lista}</ul>`:""}</details>`; }).join("")}</div>`; }
   out.innerHTML=html;
 }
+// ---------- cruces en el Resumen (M4) ----------
+// Merma vs. ventas (T4.2), costos vs. ventas (T4.3) y punto de equilibrio vs. ventas del periodo (T4.4).
+// Ventas y su costo de materia prima como en Punto de equilibrio (sumarPE). Los gastos fijos del periodo
+// se cuentan por los días con ventas, igual que allí. Los gastos anotados (compras) son dinero que salió en
+// el periodo, no el costo de lo vendido: se muestran aparte para no sumarlos dos veces.
+const pctVenta = (x,base) => base>0 ? Math.round(x/base*100) : null;
+const sobreVenta = (x,base) => { const p=pctVenta(x,base); return p===null ? "" : `${p}% de lo vendido`; };
+function cruzar(ven, mer, gas){
+  const v=sumarPE(ven,"ventas").t, merma=mer.reduce((s,f)=>s+(Number(f.costo_total)||0),0), g=sumarGastos(gas);
+  const sinCosto=ven.filter(f=>f.costo_unitario==null).length, fijos=fijoDia()*v.dias, margen=v.venta-v.costo;
+  return { venta:v.venta, costo:v.costo, margen, merma, despues:margen-merma, dias:v.dias, n:v.n, sinCosto, gastos:g.din, mp:g.mp, gen:g.gen, fijos, cubre:fijos>0?Math.round(margen/fijos*100):null };
+}
+async function pintarCruces(yo,a,b,out){
+  if(!RS.cache.has(`ventas|${a}|${b}`)) out.innerHTML=`<p class="sub card">Cargando…</p>`;
+  let ven, mer, gas;
+  try{ [ven, mer, gas] = await Promise.all([filasRS("ventas",a,b), filasRS("mermas",a,b), filasRS("gastos",a,b), datosPE()]); }
+  catch(e){ if(yo===RS.n) out.innerHTML=`<div class="msg err">No se pudieron leer los datos: ${esc(motivo(e))}. Revisa la señal y vuelve a elegir el periodo.</div>`; return; }
+  if(yo!==RS.n || !$("#rsout")) return;
+  const perTxt = a===b ? diaLargo(a).toLowerCase().replace(/^(\D{3}) /,"el $1 ") : `del ${diaTxt(a)} al ${diaTxt(b)}`, nd=diasEntre(a,b);
+  const x=cruzar(ven,mer,gas), kp=(v,txt)=>`<div><b>${v}</b><span>${txt}</span></div>`;
+  if(!x.n && !mer.length && !gas.length){ out.innerHTML=`<div class="card"><h2>Cruces</h2><p class="sub">No hay ventas, merma ni gastos anotados ${perTxt}.</p></div>`; return; }
+  const fila=(t,v,s)=>`<li><span>${t}</span><b>${v}</b>${s?`<small>${s}</small>`:""}</li>`;
+  let html=`<div class="card"><h2>Cruces</h2><p class="sub">${perTxt[0].toUpperCase()+perTxt.slice(1)}${nd>1?` · ${nd} días`:""}${x.dias?` · ${x.dias} ${x.dias===1?"día":"días"} con ventas`:""}</p>
+  <div class="kpi">${kp(clp(x.venta),"Vendido")}${kp(x.venta>0?`${pctVenta(x.merma,x.venta)}%`:"—","Merma sobre lo vendido")}${kp(x.cubre===null?"—":`${x.cubre}%`,"Gastos fijos cubiertos")}${kp(clp(x.despues),"Margen después de merma")}</div>
+  ${x.sinCosto?`<p class="ayuda">${x.sinCosto===1?"1 venta no tiene":`${x.sinCosto} ventas no tienen`} costo de materia prima, así que el margen sale algo más alto de lo real.</p>`:""}</div>
+  <div class="card"><h2>Merma vs. ventas</h2><p class="sub">Lo que se perdió, a costo, comparado con lo vendido.</p><ul class="bp">
+  ${fila("Vendido",clp(x.venta))}${fila("Merma (a costo)",clp(x.merma),sobreVenta(x.merma,x.venta))}</ul>
+  ${x.venta>0 && pctVenta(x.merma,x.venta)>=10?`<p class="ayuda">La merma pasa del 10% de lo vendido. Vale la pena mirar qué productos se pierden más en la sección Merma.</p>`:""}</div>
+  <div class="card"><h2>Costos vs. ventas</h2><p class="sub">Cuánto de cada venta se va en materia prima y en merma.</p><ul class="bp">
+  ${fila("Vendido",clp(x.venta))}${fila("Materia prima de lo vendido",clp(x.costo),sobreVenta(x.costo,x.venta))}${fila("Merma (a costo)",clp(x.merma),sobreVenta(x.merma,x.venta))}${fila("Queda después de materia prima y merma",clp(x.despues),sobreVenta(x.despues,x.venta))}</ul>
+  <p class="ayuda">Aparte, en el periodo se anotaron ${clp(x.gastos)} en compras y gastos (${clp(x.mp)} de materia prima y ${clp(x.gen)} de gastos generales)${x.venta>0?`, ${sobreVenta(x.gastos,x.venta)}`:""}. Es el dinero que salió, no el costo de lo vendido.</p></div>
+  <div class="card"><h2>Punto de equilibrio vs. ventas</h2><p class="sub">¿El margen de lo vendido cubre los gastos fijos de los días con ventas?</p>
+  ${x.fijos>0?`${barraPE(x.cubre||0)}<ul class="bp">${fila("Margen de lo vendido",clp(x.margen),"vendido menos materia prima")}${fila(`Gastos fijos (${x.dias} ${x.dias===1?"día":"días"})`,clp(x.fijos),`${clp(fijoDia())} por día`)}</ul><p class="ayuda">${difPE(x.margen,x.fijos)} para cubrir los gastos fijos.</p>`
+    : x.dias ? `<p class="ayuda">No hay gastos fijos anotados. Se anotan en Punto de equilibrio.</p>` : `<p class="ayuda">No hay ventas en el periodo.</p>`}</div>`;
+  // Por día, semana o mes: vendido, merma y cuánto de los gastos fijos se cubrió.
+  const gs=grupos(a,b);
+  if(gs.length>1){ const en=(fs,g)=>fs.filter(f=>f.fecha>=g.desde&&f.fecha<=g.hasta);
+    const vals=gs.map(g=>({ ...g, c:cruzar(en(ven,g),en(mer,g),en(gas,g)) })), porTxt=gs[0]?.dia?"Por día":gs[0]?.txt.startsWith("Semana")?"Por semana":"Por mes";
+    html+=`<div class="card"><h2>${porTxt}</h2><p class="sub">La barra es cuánto de los gastos fijos se cubrió. Toca ${gs[0]?.dia?"un día":"una fila"} para ver el detalle.</p>${vals.map(v=>{ const c=v.c;
+      const lista=c.n||c.merma?`<ul class="bp">${fila("Vendido",clp(c.venta))}${fila("Materia prima",clp(c.costo),sobreVenta(c.costo,c.venta))}${fila("Merma",clp(c.merma),sobreVenta(c.merma,c.venta))}${c.fijos>0?fila("Gastos fijos",clp(c.fijos),difPE(c.margen,c.fijos)):""}</ul>`:"";
+      return `<details class="bd"><summary><span class="bl">${esc(v.txt)}</span>${c.cubre===null?barraRS(0):barraPE(c.cubre)}<b>${c.n?clp(c.venta):"—"}</b><small>${c.n?[c.cubre===null?"":`cubre ${c.cubre}%`, c.venta>0&&c.merma?`merma ${pctVenta(c.merma,c.venta)}%`:""].filter(Boolean).join(" · ")||"vendido":"Sin ventas"}</small></summary>${lista}</details>`; }).join("")}</div>`; }
+  out.innerHTML=html;
+}
 async function resumen(){
   const per=PERIODOS.map(([v,t])=>`<label><input type="radio" name="rsper" value="${v}"${RS.per===v?" checked":""}><span>${t}</span></label>`).join("");
   $("#main").innerHTML = `<div class="card"><h2>Resumen</h2>
@@ -1851,8 +1895,9 @@ async function generalRS(){
   fill("#k1",h.data); fill("#k2",m.data); }
 async function pintarRS(){
   const yo=++RS.n, c=SECC[RS.sec], [a,b]=rangoRS(), out=$("#rsout"); if(!out) return;
-  $("#rsprod").hidden = RS.sec==="gastos";
+  $("#rsprod").hidden = RS.sec==="gastos" || RS.sec==="cruces";
   if(RS.sec==="gastos") return pintarGastos(yo,a,b,out);
+  if(RS.sec==="cruces") return pintarCruces(yo,a,b,out);
   const med=RS.medida[RS.sec]||c.medida; document.querySelectorAll("input[name=rsm]").forEach(x=>x.checked=x.value===med);
   if(!RS.cache.has(`${RS.sec}|${a}|${b}`)) out.innerHTML=`<p class="sub card">Cargando…</p>`;
   let filas, N;
