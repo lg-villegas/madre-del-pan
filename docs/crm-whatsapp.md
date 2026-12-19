@@ -1,6 +1,6 @@
 # CRM con WhatsApp para Madre del Pan (propuesta)
 
-Estado: **propuesta en la rama `crm-panaderia`**. Nada aplicado en Supabase, nada publicado, ninguna cuenta de Meta creada.
+Estado: **hecho en la rama `crm-panaderia`, sin publicar**. Nada aplicado en Supabase, nada publicado en la app de Olga, ninguna cuenta de Meta creada.
 Borrador de base: `supabase/migrations/20261219000000_crm_panaderia.sql` (probado en una base local de prueba).
 
 ## Qué datos ya sirven (revisado en Supabase el 19 de diciembre, solo lectura)
@@ -78,13 +78,38 @@ Revisado el 19 de diciembre en su repositorio público (cuentas-Ailink/crm-whats
 
 Llevar sus piezas a la app actual, en vez de cambiar la base de ese CRM por Supabase. La app ya tiene los productos, las ventas y el stock, corre siempre en la nube, y la rama `whatsapp-agente` ya contesta por la API oficial de Meta. Adaptar el CRM del video obligaría a reescribir casi toda su lógica de citas y a dejar el computador prendido.
 
-## Falta
+## Lo que quedó hecho en la rama
 
-- Pasar la función del agente a la app de hoy, con las conversaciones de arriba (siguiente paso en esta rama).
+**En la app (Más)**
+- **Pedidos:** abiertos por estado (por confirmar, confirmados, listos). Confirmar, rechazar, "Está listo", cancelar (dueño o encargada) y "Entregado" (cualquiera del equipo), que pide la forma de pago y registra la venta con el cliente. "Anotar un pedido" para los que llegan por teléfono o en el local.
+- **Clientes:** fiado por cobrar, lista de clientes, proveedores y equipo, y los nombres ya anotados en Ventas con un botón "Crear ficha". La ficha muestra lo que compra, lo que más compra, el fiado con "Anotar pago", la conversación de WhatsApp y el botón "Lo atiendo yo / Devolver al asistente".
+- **WhatsApp** (dueño o encargada): a quién le toca contestar, los avisos del asistente y "Revisar la conexión" con Meta, más los pasos que se hacen en Meta.
+- Mientras la base no tenga el cambio, cada pantalla dice que falta un paso en vez de fallar.
+
+**Asistente de WhatsApp** (`supabase/functions/whatsapp-webhook`, traído de la rama `whatsapp-agente` y puesto al día)
+- Clientes: precios, stock con el mismo cálculo de la pantalla Stock, encargos pendientes de Olga, estado de sus pedidos, lo que pidieron y no había (va a Demanda perdida) y pasar la conversación a Olga.
+- Olga: pedidos abiertos, confirmar, listo (avisa al cliente), entregado (registra la venta y pregunta cómo pagó), quién debe fiado, marcar contactos y boletas por foto con la misma lectura y la misma regla de la app.
+- Meta directo por defecto, sin intermediarios. Solo contesta dentro de las 24 horas, con tope mensual y modo prueba.
+- Revisión de la conexión por pasos (secretos, token y número, clave de la app, token sin vencimiento, webhook), que la app pide con la sesión de dueño o encargada.
+
+**Base** (`supabase/migrations/20261219000000_crm_panaderia.sql`, borrador): además de las tablas, la función `entregar_pedido` (pedido a ventas) y dos lecturas solo para el asistente (`wa_stock`, `wa_fiado`).
+
+## Probado
+
+- Base: en Postgres 16 local, dos veces seguidas; un pedido entregado crea la venta con cliente, forma de pago y origen whatsapp, y no se puede entregar dos veces; sin sesión se rechaza.
+- Asistente: 36 pruebas (`deno test --allow-env tests/`), entre ellas stock, sin stock, listo y entregado, fiado, que un cliente no tenga las herramientas de Olga y la revisión de Meta.
+- App: 28 revisiones con una base de ejemplo en memoria (pedidos, entregado → venta fiada, nuevo pedido unido a la ficha, fiado y pagos, crear ficha, conversación, "Lo atiendo yo", avisos, revisión de Meta, permisos de quien no es dueño y aviso cuando falta la base). Sin errores de JavaScript.
+- Vista previa con datos de ejemplo para tocar las pantallas: guardada como página privada del dueño.
+
+## Lo que no hace todavía
+
+- Avisar por WhatsApp desde la app: se le pide al asistente desde el número de Olga.
+- Productos de un pedido que no están en la lista no pasan a Ventas; la app lo dice al entregar.
+- Recordatorios o mensajes que inicie la panadería: necesitan plantillas de Meta, que tienen costo.
 
 ## Pasos que esperan tu sí
 
-1. Aplicar el borrador de base en Supabase.
-2. (Opcional) Crear un contacto por cada nombre ya anotado en Ventas (paso comentado al final del borrador).
-3. Publicar las pantallas Clientes y Pedidos en la app de Olga.
-4. Crear la cuenta de Meta para el número de la panadería, pegar los secretos en Supabase y probar solo con tu número.
+1. Aplicar el cambio de base en Supabase (solo agrega; amplía los orígenes de venta con whatsapp).
+2. Publicar la app con Pedidos, Clientes y WhatsApp.
+3. Publicar la función `whatsapp-webhook` en Supabase.
+4. Crear la cuenta de Meta del número de la panadería, pegar los secretos y probar solo con tu número (`WA_SOLO_NUMEROS`).
