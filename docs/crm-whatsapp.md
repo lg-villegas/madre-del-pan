@@ -58,9 +58,28 @@ La rama `whatsapp-agente` (13 de diciembre) tiene un agente de WhatsApp completo
 
 En una base local de prueba: la migración corre dos veces sin error; las ventas anotadas como "Ana " y "ana" quedan en el mismo cliente; fiado 3.000 − abono 1.000 = saldo 2.000; un pedido de WhatsApp entregado aparece como venta con origen `whatsapp`; el rol del agente lee las vistas y no puede leer `public.ventas`; una venta con origen desconocido se rechaza.
 
+## Comparación con el CRM del video (crm-whatsapp-ia v1.0.2)
+
+Revisado el 19 de diciembre en su repositorio público (cuentas-Ailink/crm-whatsapp-ia), solo leyendo.
+
+- **Licencia MIT:** se puede modificar y usar para la panadería, también con fines comerciales, siempre que se mantenga el aviso de copyright de su autor en las partes copiadas.
+- **Para qué está hecho:** captar clientes y dar citas a negocios de servicios (reformas, inmobiliaria, clínica). Sus herramientas son ver huecos, reservar o anular visita, guardar un dato, pasar a una persona y marcar publicidad. No tiene productos, precios, encargos, stock ni fiado.
+- **Dónde corre:** en el computador, con Next.js y un túnel de ngrok, así que el computador tiene que estar prendido para que conteste. Está probado en Mac; Windows aparece como no soportado.
+- **Base:** sus propias tablas genéricas (leads, mensajes, visitas, notas, tareas, ajustes) en una base local, o en Supabase con la cadena de conexión completa. Si se apunta a la base de Madre del Pan, crea esas tablas al lado de las de la app sin unirlas a productos ni ventas.
+- **Modo prueba por QR (Baileys):** no es oficial de Meta. Para el número real de la panadería conviene no usarlo.
+
+### Qué conviene tomar
+
+1. **El panel:** "Hoy" con "Te toca a ti", la ficha del cliente con su conversación y la pastilla "Lo llevo yo / Devolver al asistente". Se rehace como Más → Clientes y Pedidos dentro de la app, con el diseño de la app.
+2. **La conexión con Meta:** su revisión paso a paso (token, clave secreta, cuenta y número, suscripción del webhook, plantillas) y su guía de lo que hay que hacer en Meta. Se lleva a la función de Supabase, que no necesita ngrok ni el computador prendido.
+3. **El asistente:** callarse cuando una persona contesta, pasar a Olga con el motivo, marcar publicidad y guardar datos del cliente en su ficha. Las citas se cambian por encargos con hora de retiro.
+
+### Recomendación
+
+Llevar sus piezas a la app actual, en vez de cambiar la base de ese CRM por Supabase. La app ya tiene los productos, las ventas y el stock, corre siempre en la nube, y la rama `whatsapp-agente` ya contesta por la API oficial de Meta. Adaptar el CRM del video obligaría a reescribir casi toda su lógica de citas y a dejar el computador prendido.
+
 ## Falta
 
-- El código del CRM que armaste en tu laptop, para comparar y quedarnos con lo mejor de cada uno.
 - Pasar la función del agente a la app de hoy, con las conversaciones de arriba (siguiente paso en esta rama).
 
 ## Pasos que esperan tu sí
