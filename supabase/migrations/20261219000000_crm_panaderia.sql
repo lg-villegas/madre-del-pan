@@ -27,6 +27,9 @@
 --                   una persona, tope del mes, etc.
 --   demanda_perdida + origen y contacto_id: lo que un cliente pidió por
 --                   WhatsApp y no había queda anotado como demanda perdida.
+--   entregar_pedido Función que pasa un pedido entregado a Ventas.
+--   wa_stock,       Funciones de solo lectura para el agente de WhatsApp (solo
+--   wa_fiado        con la llave de servicio).
 --
 -- Y vistas de solo lectura en el esquema "agente" (clientes, fiado y pedidos
 -- abiertos) para el rol agente_lectura que ya existe.
@@ -96,6 +99,7 @@ create table if not exists public.pedido_items (
   producto_id uuid,
   descripcion text not null check (length(descripcion) <= 120),
   cantidad numeric not null check (cantidad > 0),               -- unidades, o gramos si el producto se vende por peso
+  unidad text not null default 'unidad' check (unidad in ('unidad','g')),
   precio_unitario numeric check (precio_unitario is null or precio_unitario >= 0),
   subtotal numeric check (subtotal is null or subtotal >= 0),
   foreign key (negocio_id, pedido_id) references public.pedidos(negocio_id, id) on delete cascade,
@@ -331,6 +335,71 @@ create or replace view agente.pedidos_abiertos as
 
 revoke all on all tables in schema agente from public, anon, authenticated;
 grant select on all tables in schema agente to agente_lectura;
+
+-- ---------- entregar un pedido: pasa a ventas ----------
+-- Lo usan la app (Pedidos → Entregado) y el agente de WhatsApp (cuando Olga escribe "entregado").
+-- Crea una venta por cada producto del pedido, con el cliente y el pedido, y deja el pedido entregado.
+-- Costo y total los completa la regla que ya tienen las ventas.
+create or replace function public.entregar_pedido(p_pedido uuid, p_forma_pago text default 'efectivo')
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare p record; n int;
+begin
+  select * into p from public.pedidos where id = p_pedido for update;
+  if p.id is null or (coalesce(auth.role(), '') <> 'service_role' and not privado.es_miembro(p.negocio_id)) then
+    raise exception 'Pedido no encontrado' using errcode = '42501';
+  end if;
+  if p.estado not in ('pendiente','confirmado','listo') then
+    raise exception 'Este pedido ya está %', p.estado using errcode = 'P0001';
+  end if;
+  if coalesce(p_forma_pago, '') not in ('efectivo','transbank','transferencia','debe','otro') then
+    raise exception 'Forma de pago no válida' using errcode = '23514';
+  end if;
+  insert into public.ventas (negocio_id, fecha, cliente, producto_id, cantidad, precio_unitario, total, forma_pago,
+                             origen, notas, registrado_por, contacto_id, pedido_id)
+  select p.negocio_id, (now() at time zone 'America/Santiago')::date,
+         coalesce(p.nombre_cliente, c.nombre), i.producto_id, i.cantidad, i.precio_unitario, i.subtotal, p_forma_pago,
+         case when p.origen = 'whatsapp' then 'whatsapp' when p.origen = 'web' then 'web' else 'app' end,
+         'Pedido ' || upper(left(p.id::text, 6)), auth.uid(), p.contacto_id, p.id
+  from public.pedido_items i
+  left join public.contactos c on c.id = p.contacto_id
+  where i.pedido_id = p.id and i.producto_id is not null;
+  get diagnostics n = row_count;
+  update public.pedidos set estado = 'entregado', forma_pago = p_forma_pago where id = p.id;
+  return n;
+end $$;
+revoke all on function public.entregar_pedido(uuid, text) from public, anon;
+grant execute on function public.entregar_pedido(uuid, text) to authenticated, service_role;
+
+-- ---------- stock para el agente de WhatsApp ----------
+-- El esquema "agente" no se publica por la API; la función del agente lo lee por aquí, solo con la llave de servicio.
+create or replace function public.wa_stock(p_negocio uuid)
+returns table (producto_id uuid, nombre text, unidad_venta text, fecha_cierre date, deberia_haber numeric)
+language sql stable
+security definer
+set search_path = ''
+as $$
+  select s.producto_id, s.nombre, s.unidad_venta, s.fecha_cierre, s.deberia_haber
+  from agente.stock_actual s where s.negocio_id = p_negocio;
+$$;
+revoke all on function public.wa_stock(uuid) from public, anon, authenticated;
+grant execute on function public.wa_stock(uuid) to service_role;
+
+-- Saldo de fiado, para que Olga lo pregunte por WhatsApp. Solo la llave de servicio.
+create or replace function public.wa_fiado(p_negocio uuid)
+returns table (contacto_id uuid, nombre text, telefono text, saldo numeric, ultimo_fiado date)
+language sql stable
+security definer
+set search_path = ''
+as $$
+  select f.contacto_id, f.nombre, f.telefono, f.saldo, f.ultimo_fiado
+  from agente.fiado_pendiente f where f.negocio_id = p_negocio and f.saldo > 0 order by f.saldo desc;
+$$;
+revoke all on function public.wa_fiado(uuid) from public, anon, authenticated;
+grant execute on function public.wa_fiado(uuid) to service_role;
 
 -- ============================================================================
 -- PASO APARTE (no se ejecuta): crear un contacto por cada nombre anotado en

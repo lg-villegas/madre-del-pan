@@ -1,0 +1,8 @@
+# Solo la configuración que necesita la función del agente de WhatsApp.
+# Meta / el proveedor llaman a esta función sin sesión de usuario, por eso
+# no se exige el JWT de Supabase: la función revisa por su cuenta la firma
+# o el token secreto de cada aviso que llega.
+[functions.whatsapp-webhook]
+verify_jwt = false
+# La revisión de la conexión (Más → WhatsApp en la app) sí exige sesión: la función
+# comprueba por su cuenta que quien la pide sea dueño/a o encargado/a.
