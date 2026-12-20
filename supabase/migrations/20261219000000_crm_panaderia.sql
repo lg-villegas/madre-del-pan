@@ -34,7 +34,10 @@
 --   wa_crear_pedido El bot crea el pedido y lo confirma solo si hay stock
 --                   (o si es un encargo con la anticipación pedida).
 --   wa_resumenes    Los resúmenes de las 10:00 y 12:00 para Olga.
---   productos       + anticipacion_dias y por_encargo (canapés, sin gluten).
+--   productos       + anticipacion_dias y por_encargo (canapés, sin gluten) y
+--                   dias_horneado (multigrano lunes y jueves, etc.).
+--   wa_indicaciones Lo que Olga o el dueño quieren que el asistente sepa y diga
+--                   (pan de jamón grande estos días, a qué hora sale…), con fecha de término.
 --
 -- Y vistas de solo lectura en el esquema "agente" (clientes, fiado y pedidos
 -- abiertos) para el rol agente_lectura que ya existe.
@@ -123,9 +126,15 @@ create index if not exists pedido_items_pedido on public.pedido_items (pedido_id
 -- por_encargo: no se vende de vitrina, solo se hace cuando lo piden.
 alter table public.productos add column if not exists anticipacion_dias smallint not null default 0;
 alter table public.productos add column if not exists por_encargo boolean not null default false;
+-- dias_horneado: días de la semana en que se hace (0 domingo … 6 sábado). null = todos los días.
+alter table public.productos add column if not exists dias_horneado smallint[];
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'productos_anticipacion_check') then
     alter table public.productos add constraint productos_anticipacion_check check (anticipacion_dias between 0 and 14);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'productos_dias_horneado_check') then
+    alter table public.productos add constraint productos_dias_horneado_check
+      check (dias_horneado is null or (cardinality(dias_horneado) between 1 and 7 and dias_horneado <@ array[0,1,2,3,4,5,6]::smallint[]));
   end if;
 end $$;
 
@@ -239,6 +248,18 @@ create table if not exists public.wa_avisos (
 create unique index if not exists wa_avisos_tope_unico on public.wa_avisos (negocio_id, mes) where tipo = 'tope_mes';
 create index if not exists wa_avisos_sin_leer on public.wa_avisos (negocio_id, created_at desc) where not leido;
 
+-- ---------- lo que el asistente debe saber (lo escriben Olga o el dueño) ----------
+create table if not exists public.wa_indicaciones (
+  id uuid primary key default gen_random_uuid(),
+  negocio_id uuid not null references public.negocios(id) on delete cascade,
+  texto text not null check (length(trim(texto)) between 3 and 600),
+  hasta date, -- último día en que vale; null = hasta que se quite
+  activo boolean not null default true,
+  creado_por text not null default 'app' check (creado_por in ('app','whatsapp')),
+  created_at timestamptz not null default now()
+);
+create index if not exists wa_indicaciones_activas on public.wa_indicaciones (negocio_id) where activo;
+
 -- ---------- resúmenes para Olga (10:00 y 12:00) ----------
 -- Uno por día y hora: así el resumen nunca sale dos veces aunque el reloj lo pida de nuevo.
 create table if not exists public.wa_resumenes (
@@ -263,7 +284,7 @@ create trigger pedidos_updated_at before update on public.pedidos
 do $$
 declare t text;
 begin
-  foreach t in array array['contactos','pedidos','pedido_items','fiado_abonos','wa_mensajes','horarios','dias_cerrados','wa_avisos','wa_resumenes'] loop
+  foreach t in array array['contactos','pedidos','pedido_items','fiado_abonos','wa_mensajes','horarios','dias_cerrados','wa_avisos','wa_resumenes','wa_indicaciones'] loop
     execute format('alter table public.%1$s enable row level security', t);
     execute format('drop policy if exists %1$s_ver on public.%1$s', t);
     execute format('create policy %1$s_ver on public.%1$s for select using (privado.es_miembro(negocio_id))', t);
@@ -274,7 +295,7 @@ begin
   end loop;
 end $$;
 
--- Desde la app el equipo anota contactos, pedidos y abonos; horario solo dueño/a o encargado/a.
+-- Desde la app el equipo anota contactos, pedidos y abonos; horario e indicaciones del asistente solo dueño/a o encargado/a.
 -- Mensajes y avisos solo los escribe el agente (con la llave de servicio, que no pasa por estas reglas).
 do $$
 declare t text;
@@ -283,7 +304,7 @@ begin
     execute format('drop policy if exists %1$s_ingresar on public.%1$s', t);
     execute format('create policy %1$s_ingresar on public.%1$s for insert with check (privado.es_miembro(negocio_id))', t);
   end loop;
-  foreach t in array array['horarios','dias_cerrados'] loop
+  foreach t in array array['horarios','dias_cerrados','wa_indicaciones'] loop
     execute format('drop policy if exists %1$s_ingresar on public.%1$s', t);
     execute format('create policy %1$s_ingresar on public.%1$s for insert with check (privado.es_gestor(negocio_id))', t);
   end loop;
@@ -428,7 +449,7 @@ grant execute on function public.wa_fiado(uuid) to service_role;
 -- reservado en pedidos abiertos que se retiran hoy. Para otro día todavía no hay producción: disponible null.
 create or replace function public.wa_disponible(p_negocio uuid, p_fecha date)
 returns table (producto_id uuid, nombre text, unidad_venta text, por_encargo boolean, anticipacion_dias smallint,
-               deberia_haber numeric, reservado numeric, disponible numeric)
+               deberia_haber numeric, reservado numeric, disponible numeric, dias_horneado smallint[])
 language sql stable
 security definer
 set search_path = ''
@@ -441,7 +462,8 @@ as $$
     group by 1)
   select pr.id, pr.nombre, pr.unidad_venta, pr.por_encargo, pr.anticipacion_dias, s.deberia_haber, coalesce(r.cant, 0),
     case when p_fecha = (now() at time zone 'America/Santiago')::date and s.deberia_haber is not null
-         then s.deberia_haber - coalesce(r.cant, 0) end
+         then s.deberia_haber - coalesce(r.cant, 0) end,
+    pr.dias_horneado
   from public.productos pr
   left join agente.stock_actual s on s.producto_id = pr.id
   left join res r on r.producto_id = pr.id
@@ -455,6 +477,8 @@ grant execute on function public.wa_disponible(uuid, date) to service_role;
 --   · Encargos (anticipacion_dias > 0): solo si el retiro es con esa anticipación.
 --   · Para hoy: solo si hay disponible. Si hoy no hay conteo (falta el cierre), queda pendiente para Olga.
 --   · Para otro día: se confirma y entra en lo que hay que producir.
+--   · Panes con días de horneado: para otro día, solo un día en que se hace. Para hoy, si no es su día,
+--     solo lo que quede; si no queda, se ofrece el próximo día de horneado (la opción más corta).
 -- p_items: [{ "producto_id": "...", "cantidad": 12 }]. Devuelve { ok, pedido_id, estado, total, problemas, sin_conteo }.
 create or replace function public.wa_crear_pedido(p_negocio uuid, p_contacto uuid, p_nombre text, p_retiro timestamptz,
                                                   p_items jsonb, p_notas text, p_tipo_pago text)
@@ -466,7 +490,7 @@ as $$
 declare
   v_fecha date := (p_retiro at time zone 'America/Santiago')::date;
   v_hoy date := (now() at time zone 'America/Santiago')::date;
-  it jsonb; pr record; d record; v_cant numeric;
+  it jsonb; pr record; d record; v_cant numeric; v_prox date; v_hornea_hoy boolean;
   problemas jsonb := '[]'; sin_conteo jsonb := '[]'; lineas jsonb := '[]';
   v_total numeric := 0; v_id uuid := gen_random_uuid(); v_estado text;
 begin
@@ -482,23 +506,36 @@ begin
   end if;
   for it in select * from jsonb_array_elements(p_items) loop
     v_cant := nullif(it->>'cantidad','')::numeric;
-    select id, nombre, precio_venta, unidad_venta, anticipacion_dias, por_encargo into pr
+    select id, nombre, precio_venta, unidad_venta, anticipacion_dias, por_encargo, dias_horneado into pr
       from public.productos where id = (it->>'producto_id')::uuid and negocio_id = p_negocio and activo;
     if pr.id is null or not (v_cant > 0) then
       problemas := problemas || jsonb_build_object('tipo','producto','detalle','Producto o cantidad no válidos.');
       continue;
     end if;
-    if pr.anticipacion_dias > 0 and v_fecha < v_hoy + pr.anticipacion_dias then
+    v_prox := null;
+    if pr.dias_horneado is not null then
+      select min(x)::date into v_prox from generate_series(v_hoy + greatest(pr.anticipacion_dias, 1), v_hoy + 21, interval '1 day') x
+        where extract(dow from x)::smallint = any(pr.dias_horneado);
+    end if;
+    v_hornea_hoy := pr.dias_horneado is null or extract(dow from v_hoy)::smallint = any(pr.dias_horneado);
+    if pr.dias_horneado is not null and v_fecha > v_hoy and not (extract(dow from v_fecha)::smallint = any(pr.dias_horneado)) then
+      problemas := problemas || jsonb_build_object('tipo','dia_horneado','producto',pr.nombre,'desde',v_prox::text,
+        'detalle', pr.nombre || ' no se hace ese día.');
+    elsif pr.anticipacion_dias > 0 and v_fecha < v_hoy + pr.anticipacion_dias then
       problemas := problemas || jsonb_build_object('tipo','anticipacion','producto',pr.nombre,
         'desde', (v_hoy + pr.anticipacion_dias)::text,
         'detalle', pr.nombre || ' se pide con ' || pr.anticipacion_dias || ' día(s) de anticipación.');
     elsif pr.anticipacion_dias = 0 and not pr.por_encargo and v_fecha = v_hoy then
       select * into d from public.wa_disponible(p_negocio, v_hoy) x where x.producto_id = pr.id;
-      if d.disponible is null then
+      if d.disponible is null and not v_hornea_hoy then
+        problemas := problemas || jsonb_build_object('tipo','dia_horneado','producto',pr.nombre,'desde',v_prox::text,
+          'detalle', pr.nombre || ' no se hace hoy.');
+      elsif d.disponible is null then
         sin_conteo := sin_conteo || to_jsonb(pr.nombre);
       elsif d.disponible < v_cant then
-        problemas := problemas || jsonb_build_object('tipo','falta','producto',pr.nombre,'disponible',greatest(floor(d.disponible),0),
-          'detalle', 'De ' || pr.nombre || ' quedan ' || greatest(floor(d.disponible),0) || '.');
+        problemas := problemas || (jsonb_build_object('tipo','falta','producto',pr.nombre,'disponible',greatest(floor(d.disponible),0),
+          'detalle', 'De ' || pr.nombre || ' quedan ' || greatest(floor(d.disponible),0) || '.')
+          || case when v_prox is not null then jsonb_build_object('desde', v_prox::text) else '{}'::jsonb end);
       end if;
     end if;
     lineas := lineas || jsonb_build_object('producto_id', pr.id, 'descripcion', pr.nombre, 'cantidad', v_cant,

@@ -40,3 +40,10 @@ Deno.test("comprobante: monto y titular", () => {
   assertEquals(revisarComprobante({ ...d, destinatario: "Juan Pérez" }, 4000, "Olga Pan").titularOk, false);
   assertEquals(revisarComprobante({ ...d, monto: null }, 4000, null), { montoOk: null, titularOk: null });
 });
+
+Deno.test("días de la semana en palabras", async () => {
+  const { diasTexto, fechaCorta } = await import("../texto.ts");
+  assertEquals(diasTexto([4, 1]), "lunes y jueves");
+  assertEquals(diasTexto([0, 2, 5]), "martes, viernes y domingo");
+  assertEquals(fechaCorta("2026-12-22"), "martes 22/12");
+});

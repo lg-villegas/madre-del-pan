@@ -515,3 +515,79 @@ Deno.test("proveedores: Olga le escribe a uno dentro de las 24 horas; fuera de e
   await procesarEvento(deps, texto(OLGA, "escríbele a lácteos hola"));
   assertEquals(resultadoHerramienta(claude, 3).enviado, false);
 });
+
+// ---------- días de horneado e indicaciones de Olga ----------
+
+Deno.test("días de horneado: el centeno (martes y viernes) pedido para un día que no se hace ofrece el próximo martes", async () => {
+  const { db, claude, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "ver_stock", input: { texto: "centeno" } }]),
+      respuesta("tool_use", [{ type: "tool_use", id: "t2", name: "crear_pedido", input: { items: [{ producto: "Pan de centeno", cantidad: 4 }], fecha_retiro: "2026-12-21", hora_retiro: "", tipo_pago: "al_retirar", nombre: "Ana", notas: "" } }]),
+      respuesta("tool_use", [{ type: "tool_use", id: "t3", name: "crear_pedido", input: { items: [{ producto: "Pan de centeno", cantidad: 4 }], fecha_retiro: "2026-12-22", hora_retiro: "", tipo_pago: "al_retirar", nombre: "Ana", notas: "" } }]),
+      respuesta("end_turn", [{ type: "text", text: "Listo, para el martes." }]),
+    ],
+  });
+  await procesarEvento(deps, texto(CLIENTE, "4 de centeno para el lunes"));
+  const st = resultadoHerramienta(claude, 1).productos[0];
+  assertEquals(st.hay, "no"); // sábado, sin stock y no se hace
+  assertEquals(st.se_hace, "martes y viernes");
+  const r = resultadoHerramienta(claude, 2);
+  assertEquals(r.guardado, false);
+  assertEquals(r.problemas[0].tipo, "dia_horneado");
+  assertEquals(r.problemas[0].proximo_dia, "martes 22/12");
+  assertEquals(resultadoHerramienta(claude, 3).estado, "confirmado");
+  assertEquals(db.pedidos.length, 1);
+});
+
+Deno.test("días de horneado: si quedan de otro día, se venden hoy aunque no sea su día", async () => {
+  const { db, claude, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "crear_pedido", input: { items: [{ producto: "Pan de centeno", cantidad: 3 }], fecha_retiro: "2026-12-19", hora_retiro: "", tipo_pago: "al_retirar", nombre: "Ana", notas: "" } }]),
+      respuesta("end_turn", [{ type: "text", text: "Listo." }]),
+    ],
+  });
+  db.conteo = { "p-cen": 5 };
+  await procesarEvento(deps, texto(CLIENTE, "3 de centeno para hoy"));
+  assertEquals(resultadoHerramienta(claude, 1).estado, "confirmado");
+});
+
+Deno.test("indicaciones: Olga dicta el aviso del pan de jamón y el asistente lo sabe al contestar a clientes", async () => {
+  const { db, claude, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "agregar_indicacion", input: { texto: "Esta semana hay pan de jamón grande, sale a las 17:00.", hasta: "2026-12-24" } }]),
+      respuesta("end_turn", [{ type: "text", text: "Anotado, lo diré hasta el jueves." }]),
+      respuesta("end_turn", [{ type: "text", text: "Sí, sale a las 17:00." }]),
+    ],
+  });
+  await procesarEvento(deps, texto(OLGA, "avisa que esta semana hay pan de jamón grande, sale a las 17:00, hasta el jueves"));
+  assertEquals(db.indicacionesGuardadas[0].hasta, "2026-12-24");
+  await procesarEvento(deps, texto(CLIENTE, "¿a qué hora sale el pan de jamón?"));
+  const sistema = (claude.llamadas[2].system as { text: string }[]).map((b) => b.text).join("\n");
+  assertMatch(sistema, /Lo que Olga quiere que sepas:\n- Esta semana hay pan de jamón grande, sale a las 17:00\./);
+});
+
+Deno.test("indicaciones: una vencida ya no se usa, y Olga puede quitar una", async () => {
+  const { db, claude, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "quitar_indicacion", input: { numero: 1 } }]),
+      respuesta("end_turn", [{ type: "text", text: "Quitada." }]),
+    ],
+  });
+  db.indicacionesGuardadas = [{ id: "a", texto: "Vieja", hasta: "2026-12-10", activo: true }, { id: "b", texto: "Pan de pascua desde el lunes", hasta: null, activo: true }];
+  assertEquals((await db.indicaciones()).map((x) => x.texto), ["Pan de pascua desde el lunes"]);
+  await procesarEvento(deps, texto(OLGA, "quita la del pan de pascua"));
+  assertEquals(db.indicacionesGuardadas[1].activo, false);
+  assertEquals(resultadoHerramienta(claude, 1).quitada, "Pan de pascua desde el lunes");
+});
+
+Deno.test("Olga cambia los días en que se hace un pan", async () => {
+  const { db, claude, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "configurar_dias_horneado", input: { producto: "Multigrano", dias: [1, 4] } }]),
+      respuesta("end_turn", [{ type: "text", text: "Listo." }]),
+    ],
+  });
+  await procesarEvento(deps, texto(OLGA, "el multigrano se hace lunes y jueves"));
+  assertEquals(db.horneado["p-mul"], [1, 4]);
+  assertEquals(resultadoHerramienta(claude, 1).se_hace, "lunes y jueves");
+});

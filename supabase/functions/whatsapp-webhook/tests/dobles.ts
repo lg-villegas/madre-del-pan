@@ -5,7 +5,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { Config } from "../config.ts";
 import type { Llamador } from "../agente.ts";
 import type { LlamadorBeta } from "../boletas.ts";
-import type { Contacto, DatosComprobante, Db, Disponible, Factura, FormaPago, Horario, MensajeGuardado, PagoEstado, Pedido, Producto, Proveedor, ResultadoPedido, TipoPago } from "../tipos.ts";
+import type { Contacto, DatosComprobante, Db, Disponible, Factura, FormaPago, Horario, Indicacion, MensajeGuardado, PagoEstado, Pedido, Producto, Proveedor, ResultadoPedido, TipoPago } from "../tipos.ts";
 import { enChile } from "../fechas.ts";
 
 export const OLGA = "56911111111";
@@ -51,6 +51,7 @@ export const PRODUCTOS: Producto[] = [
   { id: "p-jam", nombre: "Jamon", categoria: "fiambre", unidad_venta: "g", precio_venta: 8.5 },
   { id: "p-qm", nombre: "Pan de queso mini", categoria: "pan", unidad_venta: "unidad", precio_venta: 2000 },
   { id: "p-qg", nombre: "Queso gauda", categoria: "fiambre", unidad_venta: "g", precio_venta: 15 },
+  { id: "p-cen", nombre: "Pan de centeno", categoria: "pan", unidad_venta: "unidad", precio_venta: 300, dias_horneado: [2, 5] },
   { id: "p-can", nombre: "Canapes surtidos", categoria: "eventos", unidad_venta: "unidad", precio_venta: 600, anticipacion_dias: 1, por_encargo: true },
 ];
 
@@ -69,6 +70,8 @@ export class DbFalsa implements Db {
   conteo: Record<string, number | null> = {};
   resumenes: { fecha: string; hora: number; texto: string; enviado: boolean; created_at: string }[] = [];
   encargos: Record<string, { dias: number; porEncargo: boolean }> = {};
+  indicacionesGuardadas: (Indicacion & { activo: boolean })[] = [];
+  horneado: Record<string, number[] | null> = {};
   sinStock: Record<string, unknown>[] = [];
   ventas: Record<string, unknown>[] = [];
   fiados: { nombre: string | null; telefono: string | null; saldo: number; ultimo_fiado: string | null }[] = [];
@@ -157,7 +160,7 @@ export class DbFalsa implements Db {
     return Promise.resolve(PRODUCTOS.map((p) => {
       const deberia = fecha === hoy ? (this.conteo[p.id] ?? null) : null;
       const reservado = this.reservadoHoy(p.id, fecha);
-      return { producto_id: p.id, nombre: p.nombre, unidad_venta: p.unidad_venta, por_encargo: !!p.por_encargo, anticipacion_dias: p.anticipacion_dias ?? 0, deberia_haber: deberia, reservado, disponible: deberia == null ? null : deberia - reservado };
+      return { producto_id: p.id, nombre: p.nombre, unidad_venta: p.unidad_venta, por_encargo: !!p.por_encargo, anticipacion_dias: p.anticipacion_dias ?? 0, dias_horneado: p.dias_horneado ?? null, deberia_haber: deberia, reservado, disponible: deberia == null ? null : deberia - reservado };
     }));
   }
   /** Mismas reglas que wa_crear_pedido en la base. */
@@ -166,9 +169,16 @@ export class DbFalsa implements Db {
     const dia = enChile(new Date(p.retiro_at)).fecha;
     const problemas: NonNullable<ResultadoPedido["problemas"]> = [];
     const sinConteo: string[] = [];
+    const diaSem = (f: string) => new Date(f + "T12:00:00Z").getUTCDay();
     for (const it of p.items) {
       const prod = PRODUCTOS.find((x) => x.id === it.producto_id)!;
       const ant = prod.anticipacion_dias ?? 0;
+      const dias = prod.dias_horneado ?? null;
+      let proximo: string | undefined;
+      if (dias) for (let k = Math.max(ant, 1); k <= 21; k++) { const f = enChile(new Date(this.reloj().getTime() + k * 864e5)).fecha; if (dias.includes(diaSem(f))) { proximo = f; break; } }
+      const horneaHoy = !dias || dias.includes(diaSem(hoy));
+      if (dias && dia > hoy && !dias.includes(diaSem(dia))) { problemas.push({ tipo: "dia_horneado", detalle: `${prod.nombre} no se hace ese día.`, producto: prod.nombre, desde: proximo }); continue; }
+      if (dias && dia === hoy && this.conteo[prod.id] == null && !horneaHoy) { problemas.push({ tipo: "dia_horneado", detalle: `${prod.nombre} no se hace hoy.`, producto: prod.nombre, desde: proximo }); continue; }
       if (ant > 0) {
         const desde = enChile(new Date(this.reloj().getTime() + ant * 864e5)).fecha;
         if (dia < desde) problemas.push({ tipo: "anticipacion", detalle: `${prod.nombre} se pide con ${ant} día(s) de anticipación.`, producto: prod.nombre, desde });
@@ -230,6 +240,23 @@ export class DbFalsa implements Db {
   }
   configurarEncargo(id: string, dias: number, porEncargo: boolean) {
     this.encargos[id] = { dias, porEncargo };
+    return Promise.resolve();
+  }
+  indicaciones() {
+    const hoy = enChile(this.reloj()).fecha;
+    return Promise.resolve(this.indicacionesGuardadas.filter((x) => x.activo && (!x.hasta || x.hasta >= hoy)).map(({ id, texto, hasta }) => ({ id, texto, hasta })));
+  }
+  agregarIndicacion(texto: string, hasta: string | null) {
+    const id = `ind-${this.indicacionesGuardadas.length + 1}`;
+    this.indicacionesGuardadas.push({ id, texto, hasta, activo: true });
+    return Promise.resolve(id);
+  }
+  quitarIndicacion(id: string) {
+    this.indicacionesGuardadas.find((x) => x.id === id)!.activo = false;
+    return Promise.resolve();
+  }
+  configurarDiasHorneado(id: string, dias: number[] | null) {
+    this.horneado[id] = dias;
     return Promise.resolve();
   }
   guardarTranscripcion(waId: string, texto: string) {

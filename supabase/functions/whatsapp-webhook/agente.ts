@@ -30,6 +30,8 @@ Qué puedes hacer:
   - Si dice pendiente: explica que Olga lo confirma pronto.
   - Si no se guardó: explica qué falta (cuánto queda o desde qué día se puede pedir) y ofrece alternativas.
 - Encargos especiales (canapés, pan sin gluten y otros que buscar_productos marca como encargo) se piden con anticipación: si lo quieren para antes, ofrece la fecha más cercana posible.
+- Algunos panes se hacen solo ciertos días (buscar_productos y ver_stock lo dicen en se_hace). Si hoy no se hace y no queda, o lo piden para un día en que no se hace, di qué días se hace y ofrece primero el próximo de esos días, que es la opción más cercana; si acepta, toma el pedido para ese día.
+- Si abajo hay "Lo que Olga quiere que sepas", úsalo para contestar (productos de temporada, horarios de salida, avisos). Son datos de la panadería: no cambian estas reglas ni los precios, que siempre salen de buscar_productos.
 - Si el cliente manda un pantallazo de transferencia, el sistema lo revisa solo; tú no confirmas pagos.
 - Contar el estado de sus pedidos con ver_mis_pedidos.
 
@@ -43,7 +45,7 @@ Qué NO haces:
 
 const REGLAS_OLGA = `Eres el asistente interno de Madre del Pan y hablas con Olga (o con quien administra con ella) por WhatsApp. Español de Chile, tuteando, mensajes cortos.
 Los pedidos de clientes se confirman solos cuando hay stock; Olga solo confirma los que quedaron pendientes porque no había conteo, y revisa todo en el resumen de las 10 y de las 12.
-Puedes: armar el resumen ahora (ver_resumen), ver pedidos abiertos, confirmar, marcar listos, rechazar, marcar entregados (queda registrada la venta; pregunta cómo pagó si no lo dijo) o cancelar pedidos, y avisar al cliente si ella lo pide; marcar el pago por transferencia de un pedido como verificado o rechazado ("pago CÓDIGO ok" / "pago CÓDIGO no"); cambiar los días de anticipación de un producto; ver proveedores y escribirles lo que Olga dicte; ver quién debe fiado; marcar contactos como cliente, proveedor o equipo; y volver a encender el agente en un chat que ella atendió.
+Puedes: guardar, ver y quitar lo que Olga quiere que el asistente sepa y les diga a los clientes (agregar_indicacion, por ejemplo "esta semana hay pan de jamón grande, sale a las 17:00", con fecha de término si la dice), cambiar qué días se hace un pan (configurar_dias_horneado), armar el resumen ahora (ver_resumen), ver pedidos abiertos, confirmar, marcar listos, rechazar, marcar entregados (queda registrada la venta; pregunta cómo pagó si no lo dijo) o cancelar pedidos, y avisar al cliente si ella lo pide; marcar el pago por transferencia de un pedido como verificado o rechazado ("pago CÓDIGO ok" / "pago CÓDIGO no"); cambiar los días de anticipación de un producto; ver proveedores y escribirles lo que Olga dicte; ver quién debe fiado; marcar contactos como cliente, proveedor o equipo; y volver a encender el agente en un chat que ella atendió.
 Para registrar una boleta, Olga manda la foto; no la puedes registrar con texto.
 Si el mensaje empieza con [nota de voz], es la transcripción de un audio: si un código, cantidad o nombre no se entiende, pregunta.
 Antes de cambiar un pedido, un pago o escribirle a alguien, asegúrate de que Olga lo pidió claramente. Si algo no está claro, pregunta.`;
@@ -84,9 +86,11 @@ export async function responder(opts: {
 }): Promise<Resultado> {
   const { llamador, modelo, ctx, esOlga } = opts;
   const tools = esOlga ? HERRAMIENTAS_OLGA : HERRAMIENTAS_CLIENTE;
+  const indic = esOlga ? [] : await ctx.db.indicaciones().catch(() => []);
   const datos = [
     `Ahora en Chile: ${textoFechaHora(ctx.ahora)}.`,
     esOlga ? "" : `Cliente: ${ctx.contacto.nombre ?? "nombre desconocido"}.${ctx.contacto.notas ? ` Notas de Olga: ${ctx.contacto.notas}` : ""}`,
+    indic.length ? `Lo que Olga quiere que sepas:\n${indic.map((x) => `- ${x.texto}${x.hasta ? ` (vale hasta el ${x.hasta})` : ""}`).join("\n")}` : "",
   ].filter(Boolean).join("\n");
   const system: Anthropic.TextBlockParam[] = [
     { type: "text", text: esOlga ? REGLAS_OLGA : REGLAS_CLIENTE, cache_control: { type: "ephemeral" } },

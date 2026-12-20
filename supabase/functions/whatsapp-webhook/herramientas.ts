@@ -9,7 +9,7 @@ import { soloDigitos } from "./config.ts";
 import { chileAInstante, enChile, NOMBRE_DIA, textoFechaHora } from "./fechas.ts";
 import type { Contacto, Db, Disponible, FormaPago, Producto, Proveedor, TipoPago } from "./tipos.ts";
 import { ventanaAbierta } from "./reglas.ts";
-import { clp, codigo, detalleItems, normalizar } from "./texto.ts";
+import { clp, codigo, detalleItems, diasTexto, fechaCorta, normalizar } from "./texto.ts";
 import { armarResumen, datosResumen } from "./resumen.ts";
 
 export { normalizar };
@@ -135,6 +135,31 @@ export const HERRAMIENTAS_OLGA: Herramienta[] = [
     strict: true,
   },
   {
+    name: "ver_indicaciones",
+    description: "Lista lo que el asistente les está diciendo a los clientes por indicación de Olga (avisos como el pan de jamón de estos días), con su número.",
+    input_schema: obj({}),
+    strict: true,
+  },
+  {
+    name: "agregar_indicacion",
+    description:
+      "Guarda algo que Olga quiere que el asistente sepa y les diga a los clientes, tal como lo dijo (por ejemplo: 'esta semana hay pan de jamón grande, sale a las 17:00'). hasta es el último día en que vale (AAAA-MM-DD) o vacío si vale hasta que lo quite.",
+    input_schema: obj({ texto: { type: "string" }, hasta: { type: "string" } }),
+    strict: true,
+  },
+  {
+    name: "quitar_indicacion",
+    description: "Deja de usar una indicación. numero es el que muestra ver_indicaciones.",
+    input_schema: obj({ numero: { type: "number" } }),
+    strict: true,
+  },
+  {
+    name: "configurar_dias_horneado",
+    description: "Guarda qué días se hace un pan (0 domingo, 1 lunes … 6 sábado). Lista vacía = todos los días. Úsala solo cuando Olga lo pida.",
+    input_schema: obj({ producto: { type: "string" }, dias: { type: "array", items: { type: "number" } } }),
+    strict: true,
+  },
+  {
     name: "ver_proveedores",
     description: "Lista los proveedores guardados y si se les puede escribir ahora por WhatsApp (escribieron en las últimas 24 horas).",
     input_schema: obj({}),
@@ -203,15 +228,20 @@ function cantidad(q: number, unidad: string): string {
 }
 
 /** Lo que el agente puede decir del stock de hoy de un producto, sin inventar. */
-export function describirDisponible(s: Disponible): { hay: "si" | "no" | "no_se_sabe" | "por_encargo"; cuanto?: string; nota?: string } {
+export function describirDisponible(s: Disponible, hoyDia?: number): { hay: "si" | "no" | "no_se_sabe" | "por_encargo"; cuanto?: string; se_hace?: string; nota?: string } {
+  const dias = s.dias_horneado?.length ? s.dias_horneado : null;
+  const seHace = dias ? diasTexto(dias) : undefined;
+  if (dias && hoyDia != null && !dias.includes(hoyDia) && !(s.disponible != null && s.disponible > 0)) {
+    return { hay: "no", se_hace: seHace, nota: `Hoy no se hace: se hace los ${seHace}. Ofrécele tomar el pedido para el próximo de esos días (el más cercano).` };
+  }
   if (s.por_encargo || s.anticipacion_dias > 0) {
     const d = Math.max(1, s.anticipacion_dias);
     return { hay: "por_encargo", nota: `Se hace por encargo: hay que pedirlo con ${d} ${d === 1 ? "día" : "días"} de anticipación. Ofrécele tomar el pedido.` };
   }
   if (s.disponible == null) return { hay: "no_se_sabe", nota: "Hoy todavía no hay conteo: no prometas cantidad. Si quiere pedir, toma el pedido; queda para que Olga lo confirme." };
   const q = Math.max(0, Math.floor(s.disponible));
-  if (q <= 0) return { hay: "no", nota: s.reservado > 0 ? "Lo que queda ya está reservado en otros pedidos." : undefined };
-  return { hay: "si", cuanto: cantidad(q, s.unidad_venta), nota: "Puede cambiar si alguien compra en el local. Para asegurarlo, toma el pedido." };
+  if (q <= 0) return { hay: "no", se_hace: seHace, nota: [s.reservado > 0 ? "Lo que queda ya está reservado en otros pedidos." : "", seHace ? `Se hace los ${seHace}: ofrece el próximo de esos días.` : ""].filter(Boolean).join(" ") || undefined };
+  return { hay: "si", cuanto: cantidad(q, s.unidad_venta), se_hace: seHace, nota: "Puede cambiar si alguien compra en el local. Para asegurarlo, toma el pedido." };
 }
 
 /** Busca un producto por nombre. Devuelve uno, varios candidatos o ninguno. */
@@ -237,14 +267,15 @@ export async function ejecutar(nombre: string, input: Record<string, unknown>, c
       const q = normalizar(String(input.texto ?? ""));
       const lista = q ? todos.filter((p) => normalizar(p.nombre).includes(q) || q.split(" ").some((w) => w.length > 3 && normalizar(p.nombre).includes(w))) : todos;
       if (!lista.length) return j({ encontrados: 0, nota: "No hay productos con ese nombre. Ofrece ver la lista o pregúntale a Olga." });
-      return j({ encontrados: lista.length, productos: lista.slice(0, 40).map((p) => ({ nombre: p.nombre, precio: describirPrecio(p), se_vende_por: p.unidad_venta === "g" ? "peso (gramos)" : "unidad", ...((p.anticipacion_dias ?? 0) > 0 || p.por_encargo ? { encargo: `pedir con ${Math.max(1, p.anticipacion_dias ?? 0)} día(s) de anticipación` } : {}) })) });
+      return j({ encontrados: lista.length, productos: lista.slice(0, 40).map((p) => ({ nombre: p.nombre, precio: describirPrecio(p), se_vende_por: p.unidad_venta === "g" ? "peso (gramos)" : "unidad", ...((p.anticipacion_dias ?? 0) > 0 || p.por_encargo ? { encargo: `pedir con ${Math.max(1, p.anticipacion_dias ?? 0)} día(s) de anticipación` } : {}), ...(p.dias_horneado?.length ? { se_hace: `solo los ${diasTexto(p.dias_horneado)}` } : {}) })) });
     }
     case "ver_stock": {
       const q = normalizar(String(input.texto ?? ""));
       const st = await db.disponible(enChile(ahora).fecha);
       const lista = q ? st.filter((s) => normalizar(s.nombre).includes(q) || q.split(" ").some((w) => w.length > 3 && normalizar(s.nombre).includes(w))) : [];
       if (!lista.length) return j({ encontrados: 0, nota: "No vendemos un producto con ese nombre. Si lo quería, usa anotar_sin_stock y ofrécele otra cosa." });
-      return j({ productos: lista.slice(0, 10).map((s) => ({ nombre: s.nombre, ...describirDisponible(s) })) });
+      const hoyDia = enChile(ahora).dia;
+      return j({ productos: lista.slice(0, 10).map((s) => ({ nombre: s.nombre, ...describirDisponible(s, hoyDia) })) });
     }
     case "anotar_sin_stock": {
       const txt = String(input.producto ?? "").trim().slice(0, 80);
@@ -299,7 +330,11 @@ export async function ejecutar(nombre: string, input: Record<string, unknown>, c
       const nombreCliente = String(input.nombre ?? "").trim() || contacto.nombre;
       const r = await db.crearPedidoAuto({ contacto_id: contacto.id, nombre: nombreCliente, retiro_at: retiro.toISOString(), items, notas: String(input.notas ?? "").trim() || null, tipo_pago: tipoPago });
       if (!r.ok || !r.pedido_id) {
-        return j({ guardado: false, problemas: r.problemas ?? [], nota: "El pedido NO se guardó. Explícale al cliente qué falta (cuánto queda, o desde qué día se puede pedir) y ofrece cambiar cantidad, producto o día." });
+        const problemas = (r.problemas ?? []).map((p) => {
+          const prod = p.producto ? productos.find((x) => x.nombre === p.producto) : undefined;
+          return { ...p, ...(p.desde ? { proximo_dia: fechaCorta(p.desde) } : {}), ...(prod?.dias_horneado?.length ? { se_hace: diasTexto(prod.dias_horneado) } : {}) };
+        });
+        return j({ guardado: false, problemas, nota: "El pedido NO se guardó. Explícale al cliente qué falta y ofrécele primero la opción más cercana: el proximo_dia si viene (es el próximo día en que se hace o se puede pedir), o cambiar la cantidad. Si acepta, vuelve a usar crear_pedido con esa fecha." });
       }
       if (nombreCliente && !contacto.nombre) await db.actualizarContacto(contacto.id, { nombre: nombreCliente });
       const resumen = nombres.join(", ");
@@ -364,6 +399,33 @@ export async function ejecutar(nombre: string, input: Record<string, unknown>, c
       if (!(dias >= 0 && dias <= 14)) return j({ error: "Los días de anticipación van de 0 a 14." });
       await db.configurarEncargo(r.uno.id, dias, Boolean(input.por_encargo));
       return j({ guardado: true, producto: r.uno.nombre, anticipacion_dias: dias, por_encargo: Boolean(input.por_encargo) });
+    }
+    case "ver_indicaciones": {
+      const xs = await db.indicaciones();
+      return j({ indicaciones: xs.map((x, i) => ({ numero: i + 1, texto: x.texto, hasta: x.hasta ? fechaCorta(x.hasta) : "hasta que la quites" })) });
+    }
+    case "agregar_indicacion": {
+      const texto = String(input.texto ?? "").trim().slice(0, 600);
+      if (texto.length < 3) return j({ error: "Falta el texto." });
+      const h = String(input.hasta ?? "").trim();
+      if (h && !/^\d{4}-\d{2}-\d{2}$/.test(h)) return j({ error: "La fecha va como AAAA-MM-DD." });
+      if (h && h < enChile(ahora).fecha) return j({ error: "Esa fecha ya pasó." });
+      await db.agregarIndicacion(texto, h || null);
+      return j({ guardado: true, texto, hasta: h ? fechaCorta(h) : "hasta que la quites" });
+    }
+    case "quitar_indicacion": {
+      const xs = await db.indicaciones();
+      const x = xs[Math.round(Number(input.numero)) - 1];
+      if (!x) return j({ error: "No hay una indicación con ese número.", indicaciones: xs.map((y, i) => ({ numero: i + 1, texto: y.texto })) });
+      await db.quitarIndicacion(x.id);
+      return j({ quitada: x.texto });
+    }
+    case "configurar_dias_horneado": {
+      const r = encontrarProducto(await db.productosActivos(), String(input.producto ?? ""));
+      if (!r.uno) return j({ error: "No encontré un único producto con ese nombre.", opciones: (r.varios ?? []).slice(0, 8).map((p) => p.nombre) });
+      const dias = [...new Set(((input.dias as number[]) ?? []).map((d) => Math.round(Number(d))))].filter((d) => d >= 0 && d <= 6);
+      await db.configurarDiasHorneado(r.uno.id, dias.length && dias.length < 7 ? dias : null);
+      return j({ guardado: true, producto: r.uno.nombre, se_hace: dias.length && dias.length < 7 ? diasTexto(dias) : "todos los días" });
     }
     case "ver_proveedores": {
       const ps = await db.proveedores();

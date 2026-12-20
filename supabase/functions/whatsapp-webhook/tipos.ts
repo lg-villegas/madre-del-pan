@@ -53,6 +53,15 @@ export interface Producto {
   anticipacion_dias?: number;
   /** Solo se hace cuando lo piden. */
   por_encargo?: boolean;
+  /** Días de la semana en que se hace (0 domingo … 6 sábado). null o ausente: todos los días. */
+  dias_horneado?: number[] | null;
+}
+
+/** Algo que Olga o el dueño quieren que el asistente sepa y diga (pan de jamón grande estos días…). */
+export interface Indicacion {
+  id: string;
+  texto: string;
+  hasta: string | null; // AAAA-MM-DD, último día en que vale
 }
 
 /** Lo que se puede vender hoy de un producto: stock menos lo reservado en pedidos que se retiran hoy. */
@@ -62,6 +71,7 @@ export interface Disponible {
   unidad_venta: string;
   por_encargo: boolean;
   anticipacion_dias: number;
+  dias_horneado?: number[] | null;
   deberia_haber: number | null;
   reservado: number;
   disponible: number | null; // null: hoy no hay conteo
@@ -194,6 +204,12 @@ export interface Db {
   /** Marca el pedido entregado y lo pasa a Ventas. Devuelve cuántas ventas creó. */
   entregarPedido(id: string, formaPago: FormaPago): Promise<number>;
   descartarFactura(id: string): Promise<void>;
+  /** Indicaciones vigentes hoy, de la más antigua a la más nueva. */
+  indicaciones(): Promise<Indicacion[]>;
+  agregarIndicacion(texto: string, hasta: string | null): Promise<string>;
+  quitarIndicacion(id: string): Promise<void>;
+  /** Días en que se hace un producto (0 domingo … 6 sábado); null = todos. */
+  configurarDiasHorneado(productoId: string, dias: number[] | null): Promise<void>;
   /** Guarda el texto de una nota de voz en su mensaje. */
   guardarTranscripcion(waId: string, texto: string): Promise<void>;
   /** Notas de voz transcritas hoy (hora de Chile), para no pasar el límite gratis de Gemini. */

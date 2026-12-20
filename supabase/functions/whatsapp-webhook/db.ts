@@ -1,7 +1,7 @@
 // Implementación de Db sobre Supabase, con la llave de servicio.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Contacto, Db, Disponible, Factura, Pedido, ResultadoPedido } from "./tipos.ts";
+import type { Contacto, Db, Disponible, Factura, Indicacion, Pedido, ResultadoPedido } from "./tipos.ts";
 import { chileAInstante, enChile } from "./fechas.ts";
 
 const CAMPOS_CONTACTO = "id,telefono,nombre,tipo,notas,ultimo_entrante_at,pausado_hasta,necesita_olga";
@@ -47,7 +47,7 @@ export function crearDb(sb: SupabaseClient, negocioId: string): Db {
       ok(await sb.from("wa_avisos").insert({ ...n, ...a }), "Guardar aviso");
     },
     async productosActivos() {
-      return ok(await sb.from("productos").select("id,nombre,categoria,unidad_venta,precio_venta,anticipacion_dias,por_encargo").eq("negocio_id", negocioId).eq("activo", true).gt("precio_venta", 0).order("nombre"), "Leer productos") ?? [];
+      return ok(await sb.from("productos").select("id,nombre,categoria,unidad_venta,precio_venta,anticipacion_dias,por_encargo,dias_horneado").eq("negocio_id", negocioId).eq("activo", true).gt("precio_venta", 0).order("nombre"), "Leer productos") ?? [];
     },
     async horarios() {
       return ok(await sb.from("horarios").select("dia_semana,abre,cierra").eq("negocio_id", negocioId).order("dia_semana").order("abre"), "Leer horario") ?? [];
@@ -157,6 +157,20 @@ export function crearDb(sb: SupabaseClient, negocioId: string): Db {
     },
     async descartarFactura(id) {
       ok(await sb.from("facturas").delete().eq("id", id).eq("negocio_id", negocioId).eq("estado", "pendiente"), "Descartar factura");
+    },
+    async indicaciones() {
+      const hoy = enChile(new Date()).fecha;
+      return (ok(await sb.from("wa_indicaciones").select("id,texto,hasta").eq("negocio_id", negocioId).eq("activo", true).or(`hasta.is.null,hasta.gte.${hoy}`).order("created_at").limit(30), "Leer indicaciones") ?? []) as Indicacion[];
+    },
+    async agregarIndicacion(texto, hasta) {
+      const r = ok(await sb.from("wa_indicaciones").insert({ ...n, texto, hasta, creado_por: "whatsapp" }).select("id").single(), "Guardar indicación") as { id: string };
+      return r.id;
+    },
+    async quitarIndicacion(id) {
+      ok(await sb.from("wa_indicaciones").update({ activo: false }).eq("id", id).eq("negocio_id", negocioId), "Quitar indicación");
+    },
+    async configurarDiasHorneado(productoId, dias) {
+      ok(await sb.from("productos").update({ dias_horneado: dias }).eq("id", productoId).eq("negocio_id", negocioId), "Guardar días de horneado");
     },
     async guardarTranscripcion(waId, texto) {
       ok(await sb.from("wa_mensajes").update({ texto }).eq("negocio_id", negocioId).eq("wa_id", waId), "Guardar transcripción");

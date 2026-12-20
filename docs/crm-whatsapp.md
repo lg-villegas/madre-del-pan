@@ -116,6 +116,11 @@ select cron.schedule('resumen-olga', '0 * * * *', $$
 - Se marcan como proveedor en Clientes (o pidiéndoselo al asistente). Sus mensajes no se contestan solos: aparecen en el resumen.
 - Olga puede dictarle al asistente un mensaje para un proveedor; sale solo si ese proveedor escribió en las últimas 24 horas.
 
+**Días de horneado y avisos** (pedido del 20 de diciembre)
+- Cada pan puede tener sus días de horneado (multigrano lunes y jueves; centeno y avena martes y viernes). Si hoy no es su día y no queda, o lo piden para un día en que no se hace, el asistente no toma el pedido para ese día y ofrece primero el próximo día de horneado, que es la opción más corta. Si quedan de otro día, se venden hoy.
+- "Lo que el asistente debe saber": avisos en palabras de Olga o del dueño (por ejemplo, "esta semana hay pan de jamón grande, sale a las 17:00"), con fecha de término. El asistente los usa al contestar; no cambian sus reglas ni los precios.
+- Las dos cosas se cargan en Más → WhatsApp, o dictándoselas al asistente desde el número de Olga o de un administrador.
+
 **Administradores**: además de Olga, `WA_NUMEROS_ADMIN` (por ejemplo el número del dueño) usa las mismas herramientas.
 
 ## Lo que quedó hecho en la rama
