@@ -208,6 +208,7 @@ h2{font-size:20px;line-height:1.25;margin:0 0 6px;text-wrap:balance}.sub{color:v
 .row.dos .btn{flex:1 1 140px}
 .check{display:flex;align-items:center;gap:10px;min-height:48px;margin:8px 0 0;font-weight:600}.check input{width:24px;height:24px;flex:none;accent-color:var(--c)}
 .check.hide{display:none}
+.item small.nocalza{color:var(--mal);font-weight:600}.resumen.wa{white-space:pre-wrap;margin-top:8px}
 .link.peligro{color:var(--mal);display:block;margin:8px 0 0;min-height:48px}
 .linea h3{margin:0;font-size:18px}
 .item button.ir{color:var(--c)}
@@ -2467,18 +2468,28 @@ async function fichaCliente(f){
     const el=$("#conv"); if(!el || CL.id!==c.id) return;
     if(error){ el.innerHTML=`<p class="ayuda">No se pudo leer la conversación.</p>`; return; }
     const quien=m=>m.direccion==="entrante"?esc(nom):m.enviado_por==="olga"||m.direccion==="eco"?"Olga":"Asistente";
-    el.innerHTML=data.length?data.reverse().map(m=>`<p class="${m.direccion==="entrante"?"ent":"sal"}"><small>${quien(m)} · ${esc(cuandoTxt(m.created_at))}</small>${esc(m.texto||(m.clase==="imagen"?"[foto]":"[mensaje]"))}</p>`).join(""):`<p class="sub">Todavía no hay mensajes.</p>`; }
+    el.innerHTML=data.length?data.reverse().map(m=>`<p class="${m.direccion==="entrante"?"ent":"sal"}"><small>${quien(m)} · ${esc(cuandoTxt(m.created_at))}</small>${esc(m.clase==="audio"?`[nota de voz] ${m.texto||""}`:m.texto||(m.clase==="imagen"?"[foto]":"[mensaje]"))}</p>`).join(""):`<p class="sub">Todavía no hay mensajes.</p>`; }
 }
 
 // ----- Pedidos -----
 const PD = { vista:"lista", lineas:[] };
 const EST_PED = { pendiente:"Por confirmar", confirmado:"Confirmados", listo:"Listos para retirar" };
 const codPed = id => String(id).slice(0,6).toUpperCase();
+const montoNoCalza = p => p.comprobante_datos?.monto!=null && p.total_estimado!=null && Math.abs(p.comprobante_datos.monto-p.total_estimado)>1;
+function pagoTxt(p){
+  if(p.tipo_pago!=="transferencia") return "Paga al retirar";
+  const m=p.comprobante_datos?.monto;
+  return { pendiente:"Transferencia: todavía no paga", rechazado:"Transferencia: no llegó",
+    verificado:"Transferencia: pagado",
+    comprobante:`Transferencia: mandó comprobante${m!=null?` por ${clp(m)}`:""}${montoNoCalza(p)?", no calza con el total":""}. Revísalo en el banco.` }[p.pago_estado||"pendiente"];
+}
 async function pedidos(){
   if(PD.vista==="nuevo") return nuevoPedido();
   $("#main").innerHTML=`<div class="card"><h2>Pedidos</h2><p class="sub">Cargando…</p></div>`;
   if(!enLinea()) return sinSenal("Pedidos");
-  const { data, error } = await sb.from("pedidos").select("id,estado,retiro_at,nombre_cliente,total_estimado,notas,origen,created_at,contactos(nombre,telefono),pedido_items(producto_id,descripcion,cantidad,unidad,subtotal)").in("estado",["pendiente","confirmado","listo"]).order("retiro_at",{ ascending:true, nullsFirst:false }).limit(200);
+  const [{ data, error }, rs] = await Promise.all([
+    sb.from("pedidos").select("id,estado,retiro_at,nombre_cliente,total_estimado,notas,origen,created_at,tipo_pago,pago_estado,comprobante_path,comprobante_datos,confirmado_auto,contactos(nombre,telefono),pedido_items(producto_id,descripcion,cantidad,unidad,subtotal)").in("estado",["pendiente","confirmado","listo"]).order("retiro_at",{ ascending:true, nullsFirst:false }).limit(200),
+    gestor()?sb.from("wa_resumenes").select("fecha,hora,texto,enviado,created_at").order("created_at",{ ascending:false }).limit(1):Promise.resolve({ data:[] }) ]);
   if(S.tab!=="pedidos") return;
   if(error) return crmError("Pedidos",error);
   const det=p=>(p.pedido_items||[]).map(i=>`${i.unidad==="g"?cantTxt(i.cantidad,"g"):numTxt(i.cantidad)} ${i.descripcion}`).join(", ");
@@ -2487,20 +2498,36 @@ async function pedidos(){
     if(p.estado==="pendiente"&&g) r.push(b("confirmado","Confirmar"),b("rechazado","Rechazar","peligro"));
     if(p.estado==="confirmado"&&g) r.push(b("listo","Está listo"),b("cancelado","Cancelar","peligro"));
     if(p.estado!=="pendiente") r.unshift(b("entregar","Entregado"));
+    if(g&&p.tipo_pago==="transferencia"&&p.pago_estado!=="verificado"){
+      if(p.comprobante_path) r.push(b("ver_comp","Ver comprobante","sec"));
+      if(p.pago_estado==="comprobante") r.push(b("pago_ok","Pago verificado"),b("pago_no","No llegó","peligro"));
+      else r.push(b("pago_ok","Pagó: verificado")); }
     return r.length?`<div class="acciones">${r.join("")}</div>`:""; };
-  const tarjeta=p=>`<div class="pedido" id="p_${p.id}"><div class="item"><div><b>${esc(p.nombre_cliente||p.contactos?.nombre||telTxt(p.contactos?.telefono)||"Sin nombre")}</b><span class="etiqueta">${p.origen==="whatsapp"?"WhatsApp":"App"}</span><small>${p.retiro_at?`Retira ${esc(cuandoTxt(p.retiro_at))}`:"Sin hora de retiro"} · pedido ${codPed(p.id)}</small><small>${esc(det(p))}${p.notas?` · ${esc(p.notas)}`:""}</small></div><b>${p.total_estimado!=null?clp(p.total_estimado):""}</b></div>${acc(p)}<div class="entrega hide"></div></div>`;
+  const tarjeta=p=>`<div class="pedido" id="p_${p.id}"><div class="item"><div><b>${esc(p.nombre_cliente||p.contactos?.nombre||telTxt(p.contactos?.telefono)||"Sin nombre")}</b><span class="etiqueta">${p.origen==="whatsapp"?"WhatsApp":"App"}</span><small>${p.retiro_at?`Retira ${esc(cuandoTxt(p.retiro_at))}`:"Sin hora de retiro"} · pedido ${codPed(p.id)}</small><small>${esc(det(p))}${p.notas?` · ${esc(p.notas)}`:""}</small><small class="${p.pago_estado==="comprobante"&&montoNoCalza(p)||p.pago_estado==="rechazado"?"nocalza":""}">${esc(pagoTxt(p))}</small></div><b>${p.total_estimado!=null?clp(p.total_estimado):""}</b></div>${acc(p)}<div class="entrega hide"></div></div>`;
   const grupos=Object.entries(EST_PED).map(([k,t])=>{ const ps=data.filter(p=>p.estado===k); return ps.length?`<div class="card"><h2>${t} (${ps.length})</h2>${ps.map(tarjeta).join("")}</div>`:""; }).join("");
-  $("#main").innerHTML=`<div class="card"><h2>Pedidos</h2><p class="sub">Encargos por WhatsApp o anotados aquí. Al marcar uno como entregado, queda registrada la venta.</p>
-  <button class="btn" id="bnp" type="button">Anotar un pedido</button>
+  const res=rs?.data?.[0];
+  $("#main").innerHTML=`<div class="card"><h2>Pedidos</h2><p class="sub">El asistente toma los pedidos de WhatsApp y confirma solo los que tienen stock. Los que quedan por confirmar son los de productos sin conteo del día. Al marcar uno como entregado, queda registrada la venta.</p>
+  <button class="btn sec" id="bnp" type="button">Anotar un pedido del local</button>
   ${data.some(p=>p.origen==="whatsapp")?`<p class="ayuda">Para avisarle por WhatsApp a un cliente, escríbele al asistente desde tu número, por ejemplo: «el pedido ${codPed(data.find(p=>p.origen==="whatsapp").id)} está listo, avísale».</p>`:""}</div>
+  ${res?`<details class="card opc" id="rsm"><summary><span><b>Resumen de las ${String(res.hora).padStart(2,"0")}:00</b><small>${esc(fechaTxt(res.fecha))}${res.enviado?" · enviado por WhatsApp":" · no se pudo mandar por WhatsApp"}</small></span>${ICO.abajo}</summary><div class="resumen wa">${esc(res.texto).replace(/\*([^*\n]+)\*/g,"<b>$1</b>")}</div></details>`:""}
   ${grupos||`<div class="card"><p class="sub">No hay pedidos abiertos.</p></div>`}`;
   $("#bnp").onclick=()=>{ PD.vista="nuevo"; PD.lineas=[]; pedidos(); window.scrollTo(0,0); };
   document.querySelectorAll("#main [data-a]").forEach(b=>b.onclick=()=>accionPedido(b.dataset.a, data.find(p=>p.id===b.dataset.p), b));
 }
 async function accionPedido(a, p, btn){
   const quien=p.nombre_cliente||p.contactos?.nombre||"el cliente";
+  if(a==="ver_comp"){ btn.disabled=true;
+    const { data, error } = await sb.storage.from("boletas").createSignedUrl(p.comprobante_path, 300);
+    btn.disabled=false;
+    if(error||!data?.signedUrl) return toast("No se pudo abrir el comprobante.");
+    window.open(data.signedUrl,"_blank","noopener"); return; }
+  if(a==="pago_ok"||a==="pago_no"){ btn.disabled=true;
+    const { error } = await sb.from("pedidos").update(a==="pago_ok"?{ pago_estado:"verificado", forma_pago:"transferencia" }:{ pago_estado:"rechazado" }).eq("id",p.id);
+    if(error){ btn.disabled=false; return toast(`No se pudo guardar: ${motivo(error)}.`); }
+    toast(a==="pago_ok"?`Pago de ${quien} registrado.`:`Anotado: el pago de ${quien} no llegó.`); pedidos(); return; }
   if(a==="entregar"){ const el=document.querySelector(`#p_${p.id} .entrega`);
-    el.innerHTML=`<fieldset class="pagos tres per"><legend>Cómo pagó</legend>${Object.entries(PAGO_TXT).map(([k,t],n)=>chipHTML("pe_"+p.id,k,t,n===0)).join("")}</fieldset><button class="btn" type="button">Registrar la venta</button>`;
+    const porDefecto=p.pago_estado==="verificado"?"transferencia":"efectivo";
+    el.innerHTML=`<fieldset class="pagos tres per"><legend>Cómo pagó</legend>${Object.entries(PAGO_TXT).map(([k,t])=>chipHTML("pe_"+p.id,k,t,k===porDefecto)).join("")}</fieldset><button class="btn" type="button">Registrar la venta</button>`;
     el.classList.remove("hide");
     el.querySelector(".btn").onclick=async ev=>{ const b=ev.currentTarget; if(b.disabled) return; b.disabled=true;
       const fp=el.querySelector(`input[name="pe_${p.id}"]:checked`)?.value||"efectivo";
@@ -2557,19 +2584,32 @@ async function nuevoPedido(){
 }
 
 // ----- WhatsApp -----
-const AVISO_TXT = { pedido:"Pedido nuevo", derivado:"Te toca contestar", sin_stock:"Pidieron algo que no había", tope_mes:"Tope del mes", proveedor:"Mensaje de proveedor", error:"Error del asistente" };
+const AVISO_TXT = { pedido:"Pedido", pago:"Pago por revisar", derivado:"Te toca contestar", sin_stock:"Pidieron algo que no había", tope_mes:"Tope del mes", proveedor:"Mensaje de proveedor", error:"Error del asistente" };
 async function whatsapp(){
   $("#main").innerHTML=`<div class="card"><h2>WhatsApp</h2><p class="sub">Cargando…</p></div>`;
   if(!enLinea()) return sinSenal("WhatsApp");
-  const [av, ct] = await Promise.all([
+  const inicioHoy=new Date(`${hoy()}T00:00`).toISOString(), inicioMes=new Date(`${hoy().slice(0,8)}01T00:00`).toISOString();
+  const audios=desde=>sb.from("wa_mensajes").select("id",{ count:"exact", head:true }).eq("clase","audio").eq("direccion","entrante").not("texto","is",null).gte("created_at",desde);
+  const [av, ct, ah, am, pe] = await Promise.all([
     sb.from("wa_avisos").select("id,tipo,texto,contacto_id,created_at").eq("leido",false).order("created_at",{ascending:false}).limit(50),
-    sb.from("contactos").select("id,nombre,telefono").eq("necesita_olga",true).limit(50) ]);
+    sb.from("contactos").select("id,nombre,telefono").eq("necesita_olga",true).limit(50),
+    audios(inicioHoy), audios(inicioMes),
+    sb.from("productos").select("id,nombre,anticipacion_dias,por_encargo").eq("activo",true).order("nombre").limit(500) ]);
   if(S.tab!=="whatsapp") return;
   if(av.error) return crmError("WhatsApp",av.error);
   const esperan=ct.data||[];
+  const vozHoy=ah.error?null:(ah.count??0), vozMes=am.error?null:(am.count??0);
+  const prods=pe.error?[]:(pe.data||[]), encargo=prods.filter(p=>(p.anticipacion_dias||0)>0||p.por_encargo);
   $("#main").innerHTML=`<div class="card"><h2>WhatsApp</h2><p class="sub">Lo que el asistente deja para ti, y si la conexión con Meta está bien.</p></div>
   ${esperan.length?`<div class="card"><h2>Te toca contestar (${esperan.length})</h2>${esperan.map(c=>`<div class="item"><div>${esc(c.nombre||telTxt(c.telefono))}<small>${esc(telTxt(c.telefono))}</small></div><button class="ir" data-c="${c.id}">Ver</button></div>`).join("")}</div>`:""}
   <div class="card"><h2>Avisos${av.data.length?` (${av.data.length})`:""}</h2>${av.data.length?`${av.data.map(a=>`<div class="item"><div>${esc(AVISO_TXT[a.tipo]||"Aviso")}<small>${esc(a.texto)}</small><small>${esc(cuandoTxt(a.created_at))}</small></div><button class="ir" data-l="${a.id}">Leído</button></div>`).join("")}<button class="btn sec" id="btl" type="button">Marcar todos como leídos</button>`:`<p class="sub">No hay avisos nuevos.</p>`}</div>
+  ${vozHoy!=null?`<div class="card"><h2>Notas de voz</h2><p class="sub">El asistente escuchó ${numTxt(vozHoy)} ${vozHoy===1?"nota de voz":"notas de voz"} hoy y ${numTxt(vozMes)} este mes.</p><p class="ayuda">El plan gratis de Gemini permite 300 al día; el asistente se detiene en 280 y pide que escriban. En el plan gratis, Google usa los audios para mejorar sus productos.</p></div>`:""}
+  ${prods.length?`<form class="card" id="fenc" novalidate><h2>Encargos con anticipación</h2><p class="sub">El asistente no acepta estos productos para antes de los días que digas.</p>
+  ${encargo.length?encargo.map(p=>`<div class="item"><div>${esc(p.nombre)}<small>${p.por_encargo?"Solo por encargo, ":""}${Math.max(1,p.anticipacion_dias||0)} ${Math.max(1,p.anticipacion_dias||0)===1?"día":"días"} antes</small></div></div>`).join(""):`<p class="ayuda">Todavía no hay productos por encargo.</p>`}
+  ${gestor()?`<label for="enp">Producto</label><input id="enp" list="dlen" autocomplete="off" placeholder="Ej: Canapés"><datalist id="dlen">${prods.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>
+  <label for="end">Días de anticipación</label><input id="end" type="number" inputmode="numeric" min="0" max="14" step="1" value="1">
+  <label class="check"><input id="enx" type="checkbox" checked> Solo se hace cuando lo piden</label>
+  <button class="btn sec" id="ben" type="submit">Guardar</button>`:""}</form>`:""}
   <div class="card"><h2>Conexión con Meta</h2><p class="sub">Revisa paso a paso el token, la clave de la app, el número y el webhook.</p><button class="btn" id="brv" type="button">Revisar la conexión</button><div id="rvl"></div>
   <details class="opc"><summary><span>Lo que se hace en Meta<small>Una sola vez, con la cuenta Meta nueva de la panadería</small></span>${ICO.abajo}</summary><ol class="pasos">
   <li>En developers.facebook.com, crea una app con el caso de uso de WhatsApp y el portfolio de la panadería.</li>
@@ -2583,6 +2623,13 @@ async function whatsapp(){
   document.querySelectorAll("#main [data-l]").forEach(b=>b.onclick=()=>{ b.disabled=true; leido([b.dataset.l]); });
   if($("#btl")) $("#btl").onclick=()=>leido(av.data.map(a=>a.id));
   $("#brv").onclick=revisarConexion;
+  if($("#ben")) $("#fenc").onsubmit=async e=>{ e.preventDefault();
+    const p=prods.find(x=>claveNom(x.nombre)===claveNom($("#enp").value)); if(!p) return toast("Elige un producto de la lista.");
+    const d=Math.round(Number($("#end").value)); if(!(d>=0&&d<=14)) return toast("Los días van de 0 a 14.");
+    const x=$("#enx").checked, b=$("#ben"); if(b.disabled) return; b.disabled=true;
+    const { error } = await sb.from("productos").update({ anticipacion_dias:d, por_encargo:d>0?x:false }).eq("id",p.id);
+    if(error){ b.disabled=false; return toast(`No se pudo guardar: ${motivo(error)}.`); }
+    toast(d>0?`${p.nombre}: se pide con ${d} ${d===1?"día":"días"} de anticipación.`:`${p.nombre}: se vende de vitrina.`); whatsapp(); };
 }
 async function revisarConexion(){
   const b=$("#brv"), el=$("#rvl"); if(b.disabled) return; b.disabled=true; el.innerHTML=`<p class="sub">Revisando…</p>`;

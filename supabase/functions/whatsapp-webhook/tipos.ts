@@ -21,9 +21,11 @@ export type Evento =
     de: string; // teléfono del cliente, solo dígitos
     nombre?: string;
     fecha: Date;
-    clase: "texto" | "imagen" | "otro";
+    clase: "texto" | "imagen" | "audio" | "otro";
     texto?: string;
     imagen?: { id?: string; link?: string; mime?: string; caption?: string };
+    /** Nota de voz: se baja igual que una foto y se transcribe. */
+    audio?: { id?: string; link?: string; mime?: string };
   }
   | {
     // Mensaje que Olga mandó a mano desde la app WhatsApp Business (coexistencia).
@@ -37,7 +39,7 @@ export type Evento =
 export interface MensajeGuardado {
   direccion: "entrante" | "saliente" | "eco";
   texto: string | null;
-  clase: "texto" | "imagen" | "otro";
+  clase: "texto" | "imagen" | "audio" | "plantilla" | "otro";
   created_at: string;
 }
 
@@ -47,14 +49,43 @@ export interface Producto {
   categoria: string | null;
   unidad_venta: string; // 'unidad' o 'g'
   precio_venta: number;
+  /** Días de anticipación para pedirlo (canapés, sin gluten: 1). 0 = se vende de vitrina. */
+  anticipacion_dias?: number;
+  /** Solo se hace cuando lo piden. */
+  por_encargo?: boolean;
 }
 
-export interface Stock {
+/** Lo que se puede vender hoy de un producto: stock menos lo reservado en pedidos que se retiran hoy. */
+export interface Disponible {
   producto_id: string;
   nombre: string;
   unidad_venta: string;
-  fecha_cierre: string | null;
+  por_encargo: boolean;
+  anticipacion_dias: number;
   deberia_haber: number | null;
+  reservado: number;
+  disponible: number | null; // null: hoy no hay conteo
+}
+
+export type TipoPago = "al_retirar" | "transferencia";
+export type PagoEstado = "pendiente" | "comprobante" | "verificado" | "rechazado";
+
+export interface ResultadoPedido {
+  ok: boolean;
+  pedido_id?: string;
+  estado?: string;
+  total?: number;
+  sin_conteo?: string[];
+  problemas?: { tipo: string; detalle: string; producto?: string; disponible?: number; desde?: string }[];
+}
+
+export interface DatosComprobante {
+  es_comprobante: boolean;
+  monto: number | null;
+  fecha: string | null;
+  banco: string | null;
+  destinatario: string | null;
+  codigo: string | null;
 }
 
 export type FormaPago = "efectivo" | "transbank" | "transferencia" | "debe" | "otro";
@@ -77,6 +108,9 @@ export interface ItemPedido {
 export interface Pedido {
   id: string;
   estado: string;
+  tipo_pago?: TipoPago;
+  pago_estado?: PagoEstado;
+  confirmado_auto?: boolean;
   retiro_at: string | null;
   nombre_cliente: string | null;
   total_estimado: number | null;
@@ -107,7 +141,7 @@ export interface Db {
     wa_id: string;
     contacto_id: string | null;
     direccion: "entrante" | "saliente" | "eco";
-    clase: "texto" | "imagen" | "otro";
+    clase: "texto" | "imagen" | "audio" | "plantilla" | "otro";
     texto: string | null;
     media_path?: string | null;
     enviado_por: "agente" | "cliente" | "olga";
@@ -119,30 +153,40 @@ export interface Db {
   salientesDelMes(): Promise<number>;
   /** Devuelve false si el aviso de tope de ese mes ya existía. */
   avisarTope(mes: string, texto: string): Promise<boolean>;
-  aviso(a: { tipo: "pedido" | "derivado" | "sin_stock" | "proveedor" | "error"; texto: string; contacto_id?: string | null; pedido_id?: string | null }): Promise<void>;
+  aviso(a: { tipo: "pedido" | "pago" | "derivado" | "sin_stock" | "proveedor" | "error"; texto: string; contacto_id?: string | null; pedido_id?: string | null }): Promise<void>;
   productosActivos(): Promise<Producto[]>;
   horarios(): Promise<Horario[]>;
   diasCerrados(desde: string, hasta: string): Promise<{ fecha: string; motivo: string | null }[]>;
-  crearPedido(p: {
-    contacto_id: string;
-    nombre_cliente: string | null;
-    retiro_at: string | null;
-    notas: string | null;
-    items: ItemPedido[];
-    total_estimado: number | null;
-  }): Promise<string>;
   pedidosDeContacto(contactoId: string, limite: number): Promise<Pedido[]>;
   pedidosAbiertos(): Promise<Pedido[]>;
   cambiarEstadoPedido(id: string, estado: string): Promise<Pedido | null>;
-  guardarFotoBoleta(bytes: Uint8Array, mime: string): Promise<string>;
+  /** Guarda la foto en la carpeta privada "boletas" (carpeta "comprobantes" para los pagos). */
+  guardarFotoBoleta(bytes: Uint8Array, mime: string, carpeta?: string): Promise<string>;
   crearFactura(f: { fecha: string; proveedor: string | null; numero: string | null; total: number | null; foto_path: string; datos_leidos: DatosBoleta }): Promise<string>;
   ultimaFacturaPendiente(): Promise<Factura | null>;
   /** Guarda la boleta en Compras / Gastos con la misma regla que la app (registrar_boleta_automatica). Devuelve cuántas líneas. */
   confirmarFactura(id: string): Promise<number>;
   /** Nombres de los ingredientes, para que la lectura de boletas los reconozca. */
   ingredientes(): Promise<string[]>;
-  /** Lo que debería haber de cada producto (mismo cálculo que la pantalla Stock). Sin cierre, deberia_haber es null. */
-  stock(): Promise<Stock[]>;
+  /** Lo que se puede vender ese día (AAAA-MM-DD): stock menos lo reservado. Solo hoy tiene números. */
+  disponible(fecha: string): Promise<Disponible[]>;
+  /** Crea el pedido y lo confirma solo si hay stock (wa_crear_pedido, con candado). */
+  crearPedidoAuto(p: { contacto_id: string; nombre: string | null; retiro_at: string; items: { producto_id: string; cantidad: number }[]; notas: string | null; tipo_pago: TipoPago }): Promise<ResultadoPedido>;
+  /** El último pedido abierto del cliente que se paga por transferencia y todavía no tiene comprobante bueno. */
+  pedidoPorPagar(contactoId: string): Promise<Pedido | null>;
+  guardarComprobante(pedidoId: string, path: string | null, datos: DatosComprobante): Promise<void>;
+  marcarPago(pedidoId: string, estado: PagoEstado): Promise<void>;
+  /** Pedidos abiertos, para el resumen de Olga. */
+  pedidosParaResumen(): Promise<Pedido[]>;
+  /** Lo que pidieron hoy por WhatsApp y no había. */
+  sinStockHoy(): Promise<{ producto: string; veces: number }[]>;
+  /** Guarda el resumen de ese día y hora. false si ya existía (no se manda dos veces). */
+  registrarResumen(fecha: string, hora: number, texto: string): Promise<boolean>;
+  /** Cuándo se armó el último resumen, para contar los pedidos nuevos. */
+  ultimoResumen(): Promise<string | null>;
+  marcarResumenEnviado(fecha: string, hora: number): Promise<void>;
+  /** Días de anticipación y si es solo por encargo (lo pide Olga o el dueño). */
+  configurarEncargo(productoId: string, anticipacionDias: number, porEncargo: boolean): Promise<void>;
   /** Anota en Demanda perdida lo que un cliente pidió por WhatsApp y no había. */
   anotarSinStock(d: { producto_id: string | null; producto_texto: string | null; cantidad: number | null; contacto_id: string }): Promise<void>;
   /** Clientes con fiado por pagar, de mayor a menor. */
@@ -150,11 +194,21 @@ export interface Db {
   /** Marca el pedido entregado y lo pasa a Ventas. Devuelve cuántas ventas creó. */
   entregarPedido(id: string, formaPago: FormaPago): Promise<number>;
   descartarFactura(id: string): Promise<void>;
+  /** Guarda el texto de una nota de voz en su mensaje. */
+  guardarTranscripcion(waId: string, texto: string): Promise<void>;
+  /** Notas de voz transcritas hoy (hora de Chile), para no pasar el límite gratis de Gemini. */
+  audiosHoy(): Promise<number>;
+  /** Contactos marcados como proveedor. */
+  proveedores(): Promise<Contacto[]>;
+  /** Avisos de esos tipos desde esa fecha (para el resumen de Olga). */
+  avisosDesde(desde: string | null, tipos: string[]): Promise<{ tipo: string; texto: string; created_at: string }[]>;
 }
 
 /** Envío y descarga por el proveedor de WhatsApp. */
 export interface Proveedor {
   nombre: string;
   enviarTexto(para: string, texto: string): Promise<string | null>; // id del mensaje enviado
+  /** Mensaje con plantilla aprobada (para escribir fuera de las 24 horas; Meta lo cobra). */
+  enviarPlantilla?(para: string, nombre: string, idioma: string, parametros: string[]): Promise<string | null>;
   descargarImagen(img: NonNullable<Extract<Evento, { tipo: "entrante" }>["imagen"]>): Promise<{ bytes: Uint8Array; mime: string }>;
 }

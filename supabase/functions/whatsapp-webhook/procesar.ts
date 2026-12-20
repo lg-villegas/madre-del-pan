@@ -6,8 +6,11 @@ import { type Llamador, responder } from "./agente.ts";
 import { leerBoleta, type LlamadorBeta, resumenParaOlga } from "./boletas.ts";
 import { enChile } from "./fechas.ts";
 import type { Contexto } from "./herramientas.ts";
-import { decidir, esNo, esSi, mesChile, pausaHasta, quedanRespuestas, tipoSegunNumero, ventanaAbierta } from "./reglas.ts";
+import { decidir, esAdmin, esNo, esSi, mesChile, pausaHasta, quedanRespuestas, tipoSegunNumero, ventanaAbierta } from "./reglas.ts";
 import type { Contacto, Db, Evento, Proveedor } from "./tipos.ts";
+import type { Transcriptor } from "./voz.ts";
+import { leerComprobante, revisarComprobante } from "./comprobantes.ts";
+import { clp, codigo } from "./texto.ts";
 
 export interface Deps {
   cfg: Config;
@@ -15,6 +18,8 @@ export interface Deps {
   proveedor: Proveedor;
   llamador: Llamador;
   llamadorBeta: LlamadorBeta;
+  /** Transcribe notas de voz (Gemini). Sin él, el bot pide que escriban. */
+  transcriptor?: Transcriptor | null;
   ahora?: () => Date;
 }
 
@@ -80,7 +85,7 @@ export async function procesarEvento(deps: Deps, ev: Evento): Promise<string> {
     }
   }
 
-  const nuevo = await db.registrarMensaje({ wa_id: ev.id, contacto_id: c.id, direccion: "entrante", clase: ev.clase, texto: ev.texto ?? null, media_path: mediaPath, enviado_por: ev.de === cfg.numeroOlga ? "olga" : "cliente" });
+  const nuevo = await db.registrarMensaje({ wa_id: ev.id, contacto_id: c.id, direccion: "entrante", clase: ev.clase, texto: ev.texto ?? null, media_path: mediaPath, enviado_por: esAdmin(ev.de, cfg) ? "olga" : "cliente" });
   if (!nuevo) return "repetido";
   const cambios: Partial<Contacto> = { ultimo_entrante_at: ev.fecha.toISOString() };
   if (!c.nombre && ev.nombre) cambios.nombre = ev.nombre;
@@ -92,6 +97,23 @@ export async function procesarEvento(deps: Deps, ev: Evento): Promise<string> {
   if (d.accion === "registrar") {
     if (c.tipo === "proveedor" && ev.texto) await db.aviso({ tipo: "proveedor", texto: `Mensaje de proveedor ${c.nombre ?? "+" + c.telefono}: ${ev.texto.slice(0, 300)}`, contacto_id: c.id });
     return `registrado: ${d.motivo}`;
+  }
+
+  // Nota de voz: se transcribe y se contesta como si fuera texto.
+  let textoEntrante = ev.texto ?? "";
+  if (ev.clase === "audio") {
+    const t = await transcribir(deps, ev);
+    if (!t) {
+      await responderA("No alcancé a escuchar tu audio. ¿Me lo escribes, porfa?");
+      return "audio: sin transcribir";
+    }
+    textoEntrante = t;
+  }
+
+  // Pantallazo de transferencia de un cliente con un pedido por pagar.
+  if (d.accion === "cliente" && ev.clase === "imagen" && ev.imagen) {
+    const r = await tratarComprobante(deps, c, ev.imagen, responderA);
+    if (r) return r;
   }
 
   if (d.accion === "boleta") {
@@ -120,7 +142,7 @@ export async function procesarEvento(deps: Deps, ev: Evento): Promise<string> {
   };
 
   if (d.accion === "olga") {
-    const texto = ev.texto ?? "";
+    const texto = textoEntrante;
     const f = await db.ultimaFacturaPendiente();
     const vigente = f && ahora.getTime() - new Date(f.created_at).getTime() < BOLETA_VIGENTE_HORAS * 3600_000;
     if (vigente && esSi(texto)) {
@@ -136,7 +158,7 @@ export async function procesarEvento(deps: Deps, ev: Evento): Promise<string> {
   }
 
   const historial = (await db.historial(c.id, HISTORIAL + 1)).slice(0, -1); // sin el mensaje que acaba de entrar
-  const r = await responder({ llamador: deps.llamador, modelo: cfg.modeloChat, ctx, historial, mensaje: ev.clase === "texto" ? (ev.texto ?? "") : ev.clase === "imagen" ? `[mandó una foto]${ev.texto ? " " + ev.texto : ""}` : (ev.texto ?? "[mensaje]"), esOlga: d.accion === "olga" });
+  const r = await responder({ llamador: deps.llamador, modelo: cfg.modeloChat, ctx, historial, mensaje: ev.clase === "texto" ? textoEntrante : ev.clase === "audio" ? `[nota de voz] ${textoEntrante}` : ev.clase === "imagen" ? `[mandó una foto]${ev.texto ? " " + ev.texto : ""}` : (ev.texto ?? "[mensaje]"), esOlga: d.accion === "olga" });
 
   if (r.rechazado && d.accion === "cliente") {
     await db.actualizarContacto(c.id, { necesita_olga: true });
@@ -146,4 +168,68 @@ export async function procesarEvento(deps: Deps, ev: Evento): Promise<string> {
   }
   if (r.texto) await responderA(r.texto);
   return r.derivado ? "derivado" : "contestado";
+}
+
+/** Baja y transcribe la nota de voz. null si no hay transcriptor, se pasó el tope del día o falló. */
+async function transcribir(deps: Deps, ev: Extract<Evento, { tipo: "entrante" }>): Promise<string | null> {
+  const { db, cfg } = deps;
+  if (!deps.transcriptor || !ev.audio) return null;
+  if ((await db.audiosHoy()) >= cfg.topeVozDia) {
+    console.warn("Tope diario de notas de voz alcanzado");
+    return null;
+  }
+  try {
+    const a = await deps.proveedor.descargarImagen(ev.audio);
+    const vocab = (await db.productosActivos()).map((p) => p.nombre);
+    const t = (await deps.transcriptor(a.bytes, a.mime, vocab))?.trim().slice(0, 2000) || null;
+    if (t) await db.guardarTranscripcion(ev.id, t);
+    return t;
+  } catch (e) {
+    console.error("No se pudo transcribir:", (e as Error).message);
+    return null;
+  }
+}
+
+/**
+ * Si el cliente tiene un pedido por transferencia sin pagar y manda una imagen, se lee como comprobante.
+ * Devuelve qué pasó, o null si la imagen no era un comprobante (sigue la conversación normal).
+ */
+async function tratarComprobante(
+  deps: Deps,
+  c: Contacto,
+  imagen: NonNullable<Extract<Evento, { tipo: "entrante" }>["imagen"]>,
+  responderA: (t: string) => Promise<boolean>,
+): Promise<string | null> {
+  const { db, cfg } = deps;
+  const ped = await db.pedidoPorPagar(c.id);
+  if (!ped) return null;
+  let foto: { bytes: Uint8Array; mime: string };
+  try {
+    foto = await deps.proveedor.descargarImagen(imagen);
+  } catch {
+    await responderA("No pude abrir la imagen. ¿Me la mandas de nuevo?");
+    return "comprobante: sin foto";
+  }
+  const datos = await leerComprobante({ llamador: deps.llamadorBeta, modelo: cfg.modeloBoletas, bytes: foto.bytes, mime: foto.mime }).catch(() => null);
+  if (!datos || !datos.es_comprobante) return null;
+  const path = await db.guardarFotoBoleta(foto.bytes, foto.mime, "comprobantes").catch(() => null);
+  await db.guardarComprobante(ped.id, path, datos);
+  const rev = revisarComprobante(datos, ped.total_estimado, cfg.titularTransferencia);
+  const cod = codigo(ped.id);
+  const quien = c.nombre ?? "+" + c.telefono;
+  const monto = datos.monto != null ? clp(datos.monto) : "sin monto legible";
+  const total = ped.total_estimado != null ? clp(ped.total_estimado) : "sin total";
+  let estadoTexto: string;
+  if (rev.montoOk === false) {
+    await responderA(`Recibí tu comprobante, pero veo ${monto} y tu pedido ${cod} es de ${total}. ¿Me confirmas el monto? Olga lo revisa igual.`);
+    estadoTexto = `NO calza: ${monto} y el pedido es ${total}`;
+  } else if (rev.titularOk === false) {
+    await responderA(`Recibí tu comprobante del pedido ${cod}. Veo un destinatario distinto al de la panadería; Olga lo revisa y te confirma.`);
+    estadoTexto = `monto ${monto}, pero el destinatario no parece la panadería (${datos.destinatario ?? "?"})`;
+  } else {
+    await responderA(`¡Gracias! Recibí tu comprobante por ${monto} del pedido ${cod}. Olga lo confirma en el banco y queda listo.`);
+    estadoTexto = rev.montoOk ? `monto calza (${monto})` : `monto ${monto}, pedido ${total}`;
+  }
+  await db.aviso({ tipo: "pago", texto: `Comprobante de ${quien} para el pedido ${cod}: ${estadoTexto}. Revísalo en el banco.`, contacto_id: c.id, pedido_id: ped.id });
+  return rev.montoOk === false ? "comprobante: monto no calza" : "comprobante: por verificar";
 }

@@ -5,7 +5,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { Config } from "../config.ts";
 import type { Llamador } from "../agente.ts";
 import type { LlamadorBeta } from "../boletas.ts";
-import type { Contacto, Db, Factura, FormaPago, Horario, MensajeGuardado, Pedido, Producto, Proveedor, Stock } from "../tipos.ts";
+import type { Contacto, DatosComprobante, Db, Disponible, Factura, FormaPago, Horario, MensajeGuardado, PagoEstado, Pedido, Producto, Proveedor, ResultadoPedido, TipoPago } from "../tipos.ts";
+import { enChile } from "../fechas.ts";
 
 export const OLGA = "56911111111";
 export const CLIENTE = "56922222222";
@@ -27,6 +28,16 @@ export function cfgPrueba(c: Partial<Config> = {}): Config {
     waToken: "wa",
     metaPhoneNumberId: "123",
     wabaId: null,
+    numerosAdmin: [],
+    datosTransferencia: "Banco Estado, Cuenta RUT 12345678-9, a nombre de Olga Pan",
+    titularTransferencia: "Olga Pan",
+    horaRetiro: "18:00",
+    horasResumen: [10, 12],
+    plantillaResumen: null,
+    cronToken: "reloj",
+    geminiKey: "gem",
+    modeloVoz: "gemini-transcribe-1",
+    topeVozDia: 280,
     modeloChat: "claude-haiku-5-5",
     modeloBoletas: "claude-sonnet-5-5",
     apagado: false,
@@ -40,6 +51,7 @@ export const PRODUCTOS: Producto[] = [
   { id: "p-jam", nombre: "Jamon", categoria: "fiambre", unidad_venta: "g", precio_venta: 8.5 },
   { id: "p-qm", nombre: "Pan de queso mini", categoria: "pan", unidad_venta: "unidad", precio_venta: 2000 },
   { id: "p-qg", nombre: "Queso gauda", categoria: "fiambre", unidad_venta: "g", precio_venta: 15 },
+  { id: "p-can", nombre: "Canapes surtidos", categoria: "eventos", unidad_venta: "unidad", precio_venta: 600, anticipacion_dias: 1, por_encargo: true },
 ];
 
 export class DbFalsa implements Db {
@@ -53,7 +65,10 @@ export class DbFalsa implements Db {
   horas: Horario[] = [];
   cerrados: { fecha: string; motivo: string | null }[] = [];
   salientesExtra = 0;
-  existencias: Stock[] = [];
+  /** Conteo de hoy por producto (null o ausente: no hay conteo). */
+  conteo: Record<string, number | null> = {};
+  resumenes: { fecha: string; hora: number; texto: string; enviado: boolean; created_at: string }[] = [];
+  encargos: Record<string, { dias: number; porEncargo: boolean }> = {};
   sinStock: Record<string, unknown>[] = [];
   ventas: Record<string, unknown>[] = [];
   fiados: { nombre: string | null; telefono: string | null; saldo: number; ultimo_fiado: string | null }[] = [];
@@ -100,11 +115,6 @@ export class DbFalsa implements Db {
   diasCerrados(desde: string, hasta: string) {
     return Promise.resolve(this.cerrados.filter((c) => c.fecha >= desde && c.fecha <= hasta));
   }
-  crearPedido(p: Parameters<Db["crearPedido"]>[0]) {
-    const id = `ped${this.pedidos.length + 1}abcdef`;
-    this.pedidos.push({ id, estado: "pendiente", created_at: this.reloj().toISOString(), ...p, telefono: this.contactos.find((c) => c.id === p.contacto_id)?.telefono });
-    return Promise.resolve(id);
-  }
   pedidosDeContacto(id: string) {
     return Promise.resolve(this.pedidos.filter((p) => p.contacto_id === id));
   }
@@ -116,8 +126,8 @@ export class DbFalsa implements Db {
     if (p) p.estado = estado;
     return Promise.resolve(p ?? null);
   }
-  guardarFotoBoleta() {
-    const p = `neg-1/foto-${this.fotos.length + 1}.jpg`;
+  guardarFotoBoleta(_b?: Uint8Array, _m?: string, carpeta?: string) {
+    const p = `neg-1/${carpeta ? carpeta + "/" : ""}foto-${this.fotos.length + 1}.jpg`;
     this.fotos.push(p);
     return Promise.resolve(p);
   }
@@ -138,8 +148,104 @@ export class DbFalsa implements Db {
   ingredientes() {
     return Promise.resolve(["Harina", "Queso llanero"]);
   }
-  stock() {
-    return Promise.resolve(this.existencias);
+  private reservadoHoy(productoId: string, hoy: string) {
+    return this.pedidos.filter((p) => ["pendiente", "confirmado", "listo"].includes(p.estado) && p.retiro_at && enChile(new Date(p.retiro_at)).fecha === hoy)
+      .flatMap((p) => p.items ?? []).filter((i) => i.producto_id === productoId).reduce((s, i) => s + i.cantidad, 0);
+  }
+  disponible(fecha: string): Promise<Disponible[]> {
+    const hoy = enChile(this.reloj()).fecha;
+    return Promise.resolve(PRODUCTOS.map((p) => {
+      const deberia = fecha === hoy ? (this.conteo[p.id] ?? null) : null;
+      const reservado = this.reservadoHoy(p.id, fecha);
+      return { producto_id: p.id, nombre: p.nombre, unidad_venta: p.unidad_venta, por_encargo: !!p.por_encargo, anticipacion_dias: p.anticipacion_dias ?? 0, deberia_haber: deberia, reservado, disponible: deberia == null ? null : deberia - reservado };
+    }));
+  }
+  /** Mismas reglas que wa_crear_pedido en la base. */
+  crearPedidoAuto(p: { contacto_id: string; nombre: string | null; retiro_at: string; items: { producto_id: string; cantidad: number }[]; notas: string | null; tipo_pago: TipoPago }): Promise<ResultadoPedido> {
+    const hoy = enChile(this.reloj()).fecha;
+    const dia = enChile(new Date(p.retiro_at)).fecha;
+    const problemas: NonNullable<ResultadoPedido["problemas"]> = [];
+    const sinConteo: string[] = [];
+    for (const it of p.items) {
+      const prod = PRODUCTOS.find((x) => x.id === it.producto_id)!;
+      const ant = prod.anticipacion_dias ?? 0;
+      if (ant > 0) {
+        const desde = enChile(new Date(this.reloj().getTime() + ant * 864e5)).fecha;
+        if (dia < desde) problemas.push({ tipo: "anticipacion", detalle: `${prod.nombre} se pide con ${ant} día(s) de anticipación.`, producto: prod.nombre, desde });
+        continue;
+      }
+      if (dia !== hoy) continue;
+      const c = this.conteo[prod.id];
+      if (c == null) { sinConteo.push(prod.nombre); continue; }
+      const disp = c - this.reservadoHoy(prod.id, hoy);
+      if (it.cantidad > disp) problemas.push({ tipo: "falta", detalle: `De ${prod.nombre} quedan ${Math.max(0, disp)}.`, producto: prod.nombre, disponible: Math.max(0, disp) });
+    }
+    if (problemas.length) return Promise.resolve({ ok: false, problemas });
+    const id = `ped${this.pedidos.length + 1}abcdef`;
+    const items = p.items.map((it) => {
+      const prod = PRODUCTOS.find((x) => x.id === it.producto_id)!;
+      return { producto_id: prod.id, descripcion: prod.nombre, cantidad: it.cantidad, unidad: (prod.unidad_venta === "g" ? "g" : "unidad") as "g" | "unidad", precio_unitario: prod.precio_venta, subtotal: Math.round(prod.precio_venta * it.cantidad) };
+    });
+    const total = items.reduce((s, i) => s + i.subtotal, 0);
+    const estado = sinConteo.length ? "pendiente" : "confirmado";
+    this.pedidos.push({ id, estado, contacto_id: p.contacto_id, nombre_cliente: p.nombre, retiro_at: p.retiro_at, notas: p.notas, total_estimado: total, items, tipo_pago: p.tipo_pago, pago_estado: "pendiente", confirmado_auto: estado === "confirmado", created_at: this.reloj().toISOString(), telefono: this.contactos.find((c) => c.id === p.contacto_id)?.telefono });
+    return Promise.resolve({ ok: true, pedido_id: id, estado, total, problemas: [], sin_conteo: sinConteo });
+  }
+  pedidoPorPagar(contactoId: string) {
+    return Promise.resolve([...this.pedidos].reverse().find((p) => p.contacto_id === contactoId && p.tipo_pago === "transferencia" && ["pendiente", "rechazado"].includes(p.pago_estado ?? "") && ["pendiente", "confirmado", "listo"].includes(p.estado)) ?? null);
+  }
+  comprobantes: { pedido: string; path: string | null; datos: DatosComprobante }[] = [];
+  guardarComprobante(pedido: string, path: string | null, datos: DatosComprobante) {
+    this.comprobantes.push({ pedido, path, datos });
+    this.pedidos.find((p) => p.id === pedido)!.pago_estado = "comprobante";
+    return Promise.resolve();
+  }
+  marcarPago(pedido: string, estado: PagoEstado) {
+    const p = this.pedidos.find((x) => x.id === pedido)!;
+    p.pago_estado = estado;
+    return Promise.resolve();
+  }
+  pedidosParaResumen() {
+    return this.pedidosAbiertos();
+  }
+  sinStockHoy() {
+    const m = new Map<string, number>();
+    for (const d of this.sinStock) {
+      const n = PRODUCTOS.find((p) => p.id === d.producto_id)?.nombre ?? String(d.producto_texto ?? "otro");
+      m.set(n, (m.get(n) ?? 0) + 1);
+    }
+    return Promise.resolve([...m.entries()].map(([producto, veces]) => ({ producto, veces })));
+  }
+  registrarResumen(fecha: string, hora: number, texto: string) {
+    if (this.resumenes.some((r) => r.fecha === fecha && r.hora === hora)) return Promise.resolve(false);
+    this.resumenes.push({ fecha, hora, texto, enviado: false, created_at: this.reloj().toISOString() });
+    return Promise.resolve(true);
+  }
+  ultimoResumen() {
+    return Promise.resolve(this.resumenes.at(-1)?.created_at ?? null);
+  }
+  marcarResumenEnviado(fecha: string, hora: number) {
+    this.resumenes.find((r) => r.fecha === fecha && r.hora === hora)!.enviado = true;
+    return Promise.resolve();
+  }
+  configurarEncargo(id: string, dias: number, porEncargo: boolean) {
+    this.encargos[id] = { dias, porEncargo };
+    return Promise.resolve();
+  }
+  guardarTranscripcion(waId: string, texto: string) {
+    const m = this.mensajes.find((x) => x.wa_id === waId);
+    if (m) m.texto = texto;
+    return Promise.resolve();
+  }
+  audiosExtra = 0;
+  audiosHoy() {
+    return Promise.resolve(this.mensajes.filter((m) => m.clase === "audio" && m.direccion === "entrante" && m.texto).length + this.audiosExtra);
+  }
+  proveedores() {
+    return Promise.resolve(this.contactos.filter((c) => c.tipo === "proveedor"));
+  }
+  avisosDesde(desde: string | null, tipos: string[]) {
+    return Promise.resolve(this.avisos.filter((a) => tipos.includes(a.tipo)).map((a) => ({ ...a, created_at: this.reloj().toISOString() })));
   }
   anotarSinStock(d: Record<string, unknown>) {
     this.sinStock.push(d);
@@ -164,12 +270,17 @@ export class DbFalsa implements Db {
 export class ProveedorFalso implements Proveedor {
   nombre = "falso";
   enviados: { para: string; texto: string }[] = [];
+  plantillas: { para: string; nombre: string; parametros: string[] }[] = [];
   enviarTexto(para: string, texto: string) {
     this.enviados.push({ para, texto });
     return Promise.resolve(`out-${this.enviados.length}`);
   }
-  descargarImagen() {
-    return Promise.resolve({ bytes: new Uint8Array([1, 2, 3]), mime: "image/jpeg" });
+  enviarPlantilla(para: string, nombre: string, _idioma: string, parametros: string[]) {
+    this.plantillas.push({ para, nombre, parametros });
+    return Promise.resolve(`tpl-${this.plantillas.length}`);
+  }
+  descargarImagen(m: { mime?: string }) {
+    return Promise.resolve({ bytes: new Uint8Array([1, 2, 3]), mime: m?.mime ?? "image/jpeg" });
   }
 }
 

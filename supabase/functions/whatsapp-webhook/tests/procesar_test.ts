@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertMatch } from "jsr:@std/assert@1";
 import { procesarEvento, type Deps } from "../procesar.ts";
-import type { Evento } from "../tipos.ts";
+import type { Evento, Pedido } from "../tipos.ts";
 import { cfgPrueba, ClaudeBetaFalso, ClaudeFalso, CLIENTE, DbFalsa, OLGA, PROVEEDOR, ProveedorFalso, respuesta } from "./dobles.ts";
 import type { Config } from "../config.ts";
 
@@ -19,6 +19,17 @@ function armar(opts: { cfg?: Partial<Config>; guion?: ReturnType<typeof respuest
 
 let n = 0;
 const texto = (de: string, t: string, id = `in-${++n}`): Evento => ({ tipo: "entrante", id, de, nombre: "Ana", fecha: AHORA, clase: "texto", texto: t });
+const foto = (de: string, id = `in-${++n}`): Evento => ({ tipo: "entrante", id, de, nombre: "Ana", fecha: AHORA, clase: "imagen", imagen: { id: "media-1", mime: "image/jpeg" } });
+const audio = (de: string, id = `in-${++n}`): Evento => ({ tipo: "entrante", id, de, nombre: "Ana", fecha: AHORA, clase: "audio", audio: { id: "media-2", mime: "audio/ogg; codecs=opus" } });
+
+/** Deja un pedido abierto en la base falsa, como si el bot lo hubiera tomado. */
+function pedidoFalso(db: DbFalsa, contactoId: string, extra: Partial<Pedido> = {}) {
+  const id = `ped${db.pedidos.length + 1}abcdef`;
+  db.pedidos.push({ id, estado: "confirmado", contacto_id: contactoId, nombre_cliente: "Ana", retiro_at: "2026-12-19T21:00:00.000Z", notas: null, total_estimado: 2000, tipo_pago: "al_retirar", pago_estado: "pendiente", created_at: AHORA.toISOString(), telefono: CLIENTE, items: [{ producto_id: "p-hal", descripcion: "Hallullas", cantidad: 10, unidad: "unidad", precio_unitario: 200, subtotal: 2000 }], ...extra });
+  return id;
+}
+
+const resultadoHerramienta = (claude: ClaudeFalso, i: number) => JSON.parse((claude.llamadas[i].messages.at(-1)!.content as { content: string }[])[0].content);
 
 Deno.test("contesta a un cliente con precio buscado en la base", async () => {
   const { db, prov, claude, deps } = armar({
@@ -92,28 +103,94 @@ Deno.test("tope del mes: avisa a Olga por WhatsApp si tiene la ventana abierta",
   assertEquals(prov.enviados[0].para, OLGA);
 });
 
-Deno.test("pedido: se guarda pendiente, con precio por peso, y se avisa a Olga", async () => {
-  const { db, prov, deps } = armar({
+Deno.test("pedido para mañana: se confirma solo, con precio por peso, y no se molesta a Olga", async () => {
+  const { db, prov, claude, deps } = armar({
     guion: [
-      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "crear_pedido", input: { items: [{ producto: "hallullas", cantidad: 10 }, { producto: "jamon", cantidad: 250 }], fecha_retiro: "2026-12-20", hora_retiro: "10:00", nombre: "Ana", notas: "" } }]),
-      respuesta("end_turn", [{ type: "text", text: "Listo Ana, tu pedido quedó pendiente hasta que Olga lo confirme." }]),
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "crear_pedido", input: { items: [{ producto: "hallullas", cantidad: 10 }, { producto: "jamon", cantidad: 250 }], fecha_retiro: "2026-12-20", hora_retiro: "10:00", tipo_pago: "al_retirar", nombre: "Ana", notas: "" } }]),
+      respuesta("end_turn", [{ type: "text", text: "Listo Ana, tu pedido quedó confirmado." }]),
     ],
   });
   const o = await db.crearContacto({ telefono: OLGA, nombre: "Olga", tipo: "equipo" });
   o.ultimo_entrante_at = AHORA.toISOString();
   assertEquals(await procesarEvento(deps, texto(CLIENTE, "sí, confírmalo")), "contestado");
   assertEquals(db.pedidos.length, 1);
-  assertEquals(db.pedidos[0].estado, "pendiente");
+  assertEquals(db.pedidos[0].estado, "confirmado");
   assertEquals(db.pedidos[0].total_estimado, 10 * 200 + Math.round(250 * 8.5));
   assertEquals(db.pedidos[0].retiro_at, "2026-12-20T13:00:00.000Z");
-  assertEquals(prov.enviados.map((e) => e.para), [OLGA, CLIENTE]);
-  assertMatch(prov.enviados[0].texto, /Pedido nuevo/);
+  assertEquals(prov.enviados.map((e) => e.para), [CLIENTE]); // Olga lo ve en el resumen
+  assert(db.avisos.some((a) => a.tipo === "pedido" && /Confirmado solo/.test(a.texto)));
+  assertEquals(resultadoHerramienta(claude, 1).estado, "confirmado");
+});
+
+Deno.test("pedido sin hora: se retira a la hora de siempre (18:00)", async () => {
+  const { db, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "crear_pedido", input: { items: [{ producto: "Multigrano", cantidad: 2 }], fecha_retiro: "2026-12-20", hora_retiro: "", tipo_pago: "al_retirar", nombre: "Ana", notas: "" } }]),
+      respuesta("end_turn", [{ type: "text", text: "Listo." }]),
+    ],
+  });
+  await procesarEvento(deps, texto(CLIENTE, "2 multigrano para mañana"));
+  assertEquals(db.pedidos[0].retiro_at, "2026-12-20T21:00:00.000Z");
+});
+
+Deno.test("pedido de hoy: se confirma si hay stock y da los datos de transferencia; si no alcanza, no se guarda", async () => {
+  const { db, claude, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "crear_pedido", input: { items: [{ producto: "Hallullas", cantidad: 20 }], fecha_retiro: "2026-12-19", hora_retiro: "", tipo_pago: "transferencia", nombre: "Ana", notas: "" } }]),
+      respuesta("end_turn", [{ type: "text", text: "Confirmado. Transfiere a..." }]),
+      respuesta("tool_use", [{ type: "tool_use", id: "t2", name: "crear_pedido", input: { items: [{ producto: "Hallullas", cantidad: 15 }], fecha_retiro: "2026-12-19", hora_retiro: "", tipo_pago: "al_retirar", nombre: "Luis", notas: "" } }]),
+      respuesta("end_turn", [{ type: "text", text: "Solo quedan 10." }]),
+    ],
+  });
+  db.conteo = { "p-hal": 30 };
+  await procesarEvento(deps, texto(CLIENTE, "20 hallullas para hoy, transfiero"));
+  const r1 = resultadoHerramienta(claude, 1);
+  assertEquals(r1.estado, "confirmado");
+  assertEquals(r1.total, "$4.000");
+  assertMatch(r1.datos_transferencia, /Banco Estado/);
+  assertMatch(r1.nota, /pantallazo/);
+  await procesarEvento(deps, texto("56944444444", "15 hallullas para hoy"));
+  const r2 = resultadoHerramienta(claude, 3);
+  assertEquals(r2.guardado, false);
+  assertEquals(r2.problemas[0].tipo, "falta");
+  assertEquals(r2.problemas[0].disponible, 10);
+  assertEquals(db.pedidos.length, 1);
+});
+
+Deno.test("pedido de hoy sin conteo: queda pendiente para Olga y no se piden datos de transferencia", async () => {
+  const { db, claude, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "crear_pedido", input: { items: [{ producto: "Multigrano", cantidad: 3 }], fecha_retiro: "2026-12-19", hora_retiro: "", tipo_pago: "transferencia", nombre: "Ana", notas: "" } }]),
+      respuesta("end_turn", [{ type: "text", text: "Olga lo confirma pronto." }]),
+    ],
+  });
+  await procesarEvento(deps, texto(CLIENTE, "3 multigrano para hoy"));
+  const r = resultadoHerramienta(claude, 1);
+  assertEquals(r.estado, "pendiente");
+  assertEquals(r.datos_transferencia, undefined);
+  assertEquals(db.pedidos[0].estado, "pendiente");
+});
+
+Deno.test("encargo especial: canapés para hoy no; para mañana sí", async () => {
+  const { db, claude, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "crear_pedido", input: { items: [{ producto: "canapes", cantidad: 50 }], fecha_retiro: "2026-12-19", hora_retiro: "", tipo_pago: "al_retirar", nombre: "Ana", notas: "" } }]),
+      respuesta("tool_use", [{ type: "tool_use", id: "t2", name: "crear_pedido", input: { items: [{ producto: "canapes", cantidad: 50 }], fecha_retiro: "2026-12-20", hora_retiro: "", tipo_pago: "al_retirar", nombre: "Ana", notas: "" } }]),
+      respuesta("end_turn", [{ type: "text", text: "Listo para mañana." }]),
+    ],
+  });
+  await procesarEvento(deps, texto(CLIENTE, "50 canapés para hoy o si no mañana"));
+  const r1 = resultadoHerramienta(claude, 1);
+  assertEquals(r1.problemas[0].tipo, "anticipacion");
+  assertEquals(r1.problemas[0].desde, "2026-12-20");
+  assertEquals(resultadoHerramienta(claude, 2).estado, "confirmado");
+  assertEquals(db.pedidos.length, 1);
 });
 
 Deno.test("pedido fuera de horario no se guarda", async () => {
   const { db, claude, deps } = armar({
     guion: [
-      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "crear_pedido", input: { items: [{ producto: "Multigrano", cantidad: 2 }], fecha_retiro: "2026-12-20", hora_retiro: "23:00", nombre: "Ana", notas: "" } }]),
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "crear_pedido", input: { items: [{ producto: "Multigrano", cantidad: 2 }], fecha_retiro: "2026-12-20", hora_retiro: "23:00", tipo_pago: "al_retirar", nombre: "Ana", notas: "" } }]),
       respuesta("end_turn", [{ type: "text", text: "A esa hora estamos cerrados, ¿te sirve más temprano?" }]),
     ],
   });
@@ -127,7 +204,7 @@ Deno.test("pedido fuera de horario no se guarda", async () => {
 Deno.test("nombre ambiguo: pide aclarar en vez de adivinar", async () => {
   const { db, claude, deps } = armar({
     guion: [
-      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "crear_pedido", input: { items: [{ producto: "queso", cantidad: 1 }], fecha_retiro: "2026-12-20", hora_retiro: "10:00", nombre: "Ana", notas: "" } }]),
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "crear_pedido", input: { items: [{ producto: "queso", cantidad: 1 }], fecha_retiro: "2026-12-20", hora_retiro: "10:00", tipo_pago: "al_retirar", nombre: "Ana", notas: "" } }]),
       respuesta("end_turn", [{ type: "text", text: "¿Pan de queso mini o queso gauda?" }]),
     ],
   });
@@ -205,7 +282,7 @@ Deno.test("Olga confirma un pedido y se avisa al cliente", async () => {
   });
   const cli = await db.crearContacto({ telefono: CLIENTE, nombre: "Ana", tipo: "cliente" });
   cli.ultimo_entrante_at = AHORA.toISOString();
-  await db.crearPedido({ contacto_id: cli.id, nombre_cliente: "Ana", retiro_at: "2026-12-20T13:00:00.000Z", notas: null, items: [], total_estimado: 2000 });
+  pedidoFalso(db, cli.id, { estado: "pendiente", retiro_at: "2026-12-20T13:00:00.000Z", items: [] });
   await procesarEvento(deps, texto(OLGA, "confirma el pedido PED1AB y avísale"));
   assertEquals(db.pedidos[0].estado, "confirmado");
   assertEquals(prov.enviados.map((e) => e.para), [CLIENTE, OLGA]);
@@ -221,10 +298,9 @@ Deno.test("stock: dice cuánto queda según la app, y lo que no se sabe no lo pr
       respuesta("end_turn", [{ type: "text", text: "Eso lo confirma Olga." }]),
     ],
   });
-  db.existencias = [
-    { producto_id: "p-hal", nombre: "Hallullas", unidad_venta: "unidad", fecha_cierre: "2026-12-18", deberia_haber: 14 },
-    { producto_id: "p-mul", nombre: "Multigrano", unidad_venta: "unidad", fecha_cierre: null, deberia_haber: null },
-  ];
+  db.conteo = { "p-hal": 20 };
+  const cli = await db.crearContacto({ telefono: "56955555555", nombre: "Luis", tipo: "cliente" });
+  pedidoFalso(db, cli.id, { items: [{ producto_id: "p-hal", descripcion: "Hallullas", cantidad: 6, unidad: "unidad", precio_unitario: 200, subtotal: 1200 }] });
   await procesarEvento(deps, texto(CLIENTE, "¿quedan hallullas?"));
   const r1 = JSON.parse((claude.llamadas[1].messages.at(-1)!.content as { content: string }[])[0].content);
   assertEquals(r1.productos[0].hay, "si");
@@ -261,7 +337,7 @@ Deno.test("Olga marca listo (avisa al cliente) y luego entregado (pasa a ventas)
   });
   const cli = await db.crearContacto({ telefono: CLIENTE, nombre: "Ana", tipo: "cliente" });
   cli.ultimo_entrante_at = AHORA.toISOString();
-  await db.crearPedido({ contacto_id: cli.id, nombre_cliente: "Ana", retiro_at: "2026-12-20T13:00:00.000Z", notas: null, items: [{ producto_id: "p-hal", descripcion: "Hallullas", cantidad: 10, unidad: "unidad", precio_unitario: 200, subtotal: 2000 }], total_estimado: 2000 });
+  pedidoFalso(db, cli.id, { retiro_at: "2026-12-20T13:00:00.000Z" });
   await procesarEvento(deps, texto(OLGA, "el PED1AB está listo, avísale"));
   assertEquals(db.pedidos[0].estado, "listo");
   assertMatch(prov.enviados[0].texto, /listo para retirar/);
@@ -292,4 +368,150 @@ Deno.test("un cliente no puede usar las herramientas de Olga", async () => {
   assert(!nombres.includes("ver_fiado"));
   assert(!nombres.includes("cambiar_estado_pedido"));
   assert(nombres.includes("ver_stock"));
+});
+
+// ---------- pagos por transferencia ----------
+
+Deno.test("comprobante: si el monto calza queda por verificar, se avisa en el resumen y el cliente recibe el gracias", async () => {
+  const { db, prov, beta, claude, deps } = armar({ boleta: { es_comprobante: true, monto: 4000, fecha: "2026-12-19", banco: "BancoEstado", destinatario: "Olga Pan", codigo: "123" } });
+  const cli = await db.crearContacto({ telefono: CLIENTE, nombre: "Ana", tipo: "cliente" });
+  const id = pedidoFalso(db, cli.id, { tipo_pago: "transferencia", total_estimado: 4000 });
+  assertEquals(await procesarEvento(deps, foto(CLIENTE)), "comprobante: por verificar");
+  assertEquals(beta.llamadas.length, 1);
+  assertEquals(claude.llamadas.length, 0);
+  assertEquals(db.pedidos[0].pago_estado, "comprobante");
+  assertEquals(db.comprobantes[0].pedido, id);
+  assertMatch(db.comprobantes[0].path!, /comprobantes/);
+  assertMatch(prov.enviados[0].texto, /Recibí tu comprobante por \$4\.000/);
+  assert(db.avisos.some((a) => a.tipo === "pago" && /monto calza/.test(a.texto)));
+  assertEquals(db.facturas.length, 0); // no se confunde con una boleta
+});
+
+Deno.test("comprobante: si el monto no calza, se lo dice al cliente y queda marcado para Olga", async () => {
+  const { db, prov, deps } = armar({ boleta: { es_comprobante: true, monto: 3500, fecha: "2026-12-19", banco: null, destinatario: "Olga Pan", codigo: null } });
+  const cli = await db.crearContacto({ telefono: CLIENTE, nombre: "Ana", tipo: "cliente" });
+  pedidoFalso(db, cli.id, { tipo_pago: "transferencia", total_estimado: 4000 });
+  assertEquals(await procesarEvento(deps, foto(CLIENTE)), "comprobante: monto no calza");
+  assertMatch(prov.enviados[0].texto, /\$3\.500.*\$4\.000/);
+  assert(db.avisos.some((a) => a.tipo === "pago" && /NO calza/.test(a.texto)));
+});
+
+Deno.test("comprobante: si la imagen no es un comprobante, sigue la conversación normal", async () => {
+  const { db, claude, deps } = armar({
+    boleta: { es_comprobante: false, monto: null, fecha: null, banco: null, destinatario: null, codigo: null },
+    guion: [respuesta("end_turn", [{ type: "text", text: "¡Qué buena foto!" }])],
+  });
+  const cli = await db.crearContacto({ telefono: CLIENTE, nombre: "Ana", tipo: "cliente" });
+  pedidoFalso(db, cli.id, { tipo_pago: "transferencia" });
+  assertEquals(await procesarEvento(deps, foto(CLIENTE)), "contestado");
+  assertEquals(db.pedidos[0].pago_estado, "pendiente");
+  assertEquals(claude.llamadas.length, 1);
+});
+
+Deno.test("Olga verifica el pago en el banco: queda registrado y se avisa al cliente", async () => {
+  const { db, prov, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "verificar_pago", input: { pedido: "PED1AB", estado: "verificado", avisar_cliente: true } }]),
+      respuesta("end_turn", [{ type: "text", text: "Listo, pago verificado." }]),
+    ],
+  });
+  const cli = await db.crearContacto({ telefono: CLIENTE, nombre: "Ana", tipo: "cliente" });
+  cli.ultimo_entrante_at = AHORA.toISOString();
+  pedidoFalso(db, cli.id, { tipo_pago: "transferencia", pago_estado: "comprobante" });
+  await procesarEvento(deps, texto(OLGA, "pago PED1AB ok"));
+  assertEquals(db.pedidos[0].pago_estado, "verificado");
+  assertMatch(prov.enviados[0].texto, /Recibimos tu pago/);
+});
+
+Deno.test("al confirmar Olga un pedido por transferencia, el cliente recibe los datos para pagar", async () => {
+  const { db, prov, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "cambiar_estado_pedido", input: { pedido: "PED1AB", estado: "confirmado", forma_pago: "", avisar_cliente: true, mensaje_cliente: "" } }]),
+      respuesta("end_turn", [{ type: "text", text: "Confirmado." }]),
+    ],
+  });
+  const cli = await db.crearContacto({ telefono: CLIENTE, nombre: "Ana", tipo: "cliente" });
+  cli.ultimo_entrante_at = AHORA.toISOString();
+  pedidoFalso(db, cli.id, { estado: "pendiente", tipo_pago: "transferencia" });
+  await procesarEvento(deps, texto(OLGA, "confirmar PED1AB"));
+  assertMatch(prov.enviados[0].texto, /transfiere \$2\.000 a: Banco Estado/);
+});
+
+// ---------- notas de voz ----------
+
+Deno.test("nota de voz: se transcribe, se guarda el texto y el agente la contesta como texto", async () => {
+  const { db, claude, deps } = armar({ guion: [respuesta("end_turn", [{ type: "text", text: "¡Claro! ¿Para qué hora?" }])] });
+  const oidos: string[] = [];
+  let vocab: string[] = [];
+  deps.transcriptor = (_b, mime, v) => { oidos.push(mime); vocab = v ?? []; return Promise.resolve("quiero dos hallullas para la tarde"); };
+  assertEquals(await procesarEvento(deps, audio(CLIENTE)), "contestado");
+  assertEquals(oidos, ["audio/ogg; codecs=opus"]);
+  assert(vocab.includes("Hallullas")); // los nombres de productos ayudan a entender el audio
+  assertEquals(db.mensajes[0].texto, "quiero dos hallullas para la tarde");
+  assertEquals(await db.audiosHoy(), 1);
+  const ultimo = claude.llamadas[0].messages.at(-1)!.content as string;
+  assertMatch(ultimo, /^\[nota de voz\] quiero dos hallullas/);
+});
+
+Deno.test("nota de voz: pasado el tope diario (plan gratis) pide que escriban, sin gastar", async () => {
+  const { db, prov, claude, deps } = armar();
+  let llamado = false;
+  deps.transcriptor = () => { llamado = true; return Promise.resolve("hola"); };
+  db.audiosExtra = 280;
+  assertEquals(await procesarEvento(deps, audio(CLIENTE)), "audio: sin transcribir");
+  assertEquals(llamado, false);
+  assertEquals(claude.llamadas.length, 0);
+  assertMatch(prov.enviados[0].texto, /escribes/);
+});
+
+Deno.test("nota de voz: sin llave de Gemini pide que escriban", async () => {
+  const { prov, deps } = armar();
+  assertEquals(await procesarEvento(deps, audio(CLIENTE)), "audio: sin transcribir");
+  assertMatch(prov.enviados[0].texto, /audio/);
+});
+
+Deno.test("nota de voz de Olga: se transcribe y la entiende el asistente interno", async () => {
+  const { claude, deps } = armar({ guion: [respuesta("end_turn", [{ type: "text", text: "Ok" }])] });
+  deps.transcriptor = () => Promise.resolve("cuáles pedidos hay hoy");
+  await procesarEvento(deps, audio(OLGA));
+  const nombres = (claude.llamadas[0].tools ?? []).map((t) => (t as { name: string }).name);
+  assert(nombres.includes("ver_resumen"));
+});
+
+// ---------- administración ----------
+
+Deno.test("otro número administrador (por ejemplo el dueño) usa las herramientas de Olga", async () => {
+  const { claude, deps } = armar({ cfg: { numerosAdmin: ["56966666666"] }, guion: [respuesta("end_turn", [{ type: "text", text: "Hola" }])] });
+  await procesarEvento(deps, texto("56966666666", "¿cómo vamos?"));
+  const nombres = (claude.llamadas[0].tools ?? []).map((t) => (t as { name: string }).name);
+  assert(nombres.includes("verificar_pago"));
+});
+
+Deno.test("Olga cambia la anticipación de un producto", async () => {
+  const { db, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "configurar_encargo", input: { producto: "Multigrano", anticipacion_dias: 1, por_encargo: false } }]),
+      respuesta("end_turn", [{ type: "text", text: "Listo." }]),
+    ],
+  });
+  await procesarEvento(deps, texto(OLGA, "el multigrano ahora con un día de anticipación"));
+  assertEquals(db.encargos["p-mul"], { dias: 1, porEncargo: false });
+});
+
+Deno.test("proveedores: Olga le escribe a uno dentro de las 24 horas; fuera de ellas no se manda", async () => {
+  const { db, prov, claude, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "escribir_a_proveedor", input: { proveedor: "molino", mensaje: "Hola, mañana necesito 4 sacos de harina." } }]),
+      respuesta("end_turn", [{ type: "text", text: "Enviado." }]),
+      respuesta("tool_use", [{ type: "tool_use", id: "t2", name: "escribir_a_proveedor", input: { proveedor: "lácteos", mensaje: "Hola" } }]),
+      respuesta("end_turn", [{ type: "text", text: "No se pudo." }]),
+    ],
+  });
+  const m = await db.crearContacto({ telefono: PROVEEDOR, nombre: "Molino Sur", tipo: "proveedor" });
+  m.ultimo_entrante_at = AHORA.toISOString();
+  await db.crearContacto({ telefono: "56977777777", nombre: "Lácteos Ríos", tipo: "proveedor" });
+  await procesarEvento(deps, texto(OLGA, "dile al molino que mañana necesito 4 sacos de harina"));
+  assertEquals(prov.enviados[0], { para: PROVEEDOR, texto: "Hola, mañana necesito 4 sacos de harina." });
+  await procesarEvento(deps, texto(OLGA, "escríbele a lácteos hola"));
+  assertEquals(resultadoHerramienta(claude, 3).enviado, false);
 });

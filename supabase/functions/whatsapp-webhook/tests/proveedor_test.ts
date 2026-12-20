@@ -90,3 +90,14 @@ Deno.test("360dialog: arma bien el envío", async () => {
   assertEquals((llamadas[0].init.headers as Record<string, string>)["D360-API-KEY"], "wa");
   assertEquals(JSON.parse(String(llamadas[0].init.body)).to, "56922222222");
 });
+
+Deno.test("Meta: plantilla para escribir fuera de las 24 horas", async () => {
+  const llamadas: { url: string; body: unknown }[] = [];
+  const f = ((url: string, init: RequestInit) => {
+    llamadas.push({ url, body: JSON.parse(String(init.body)) });
+    return Promise.resolve(new Response(JSON.stringify({ messages: [{ id: "wamid.1" }] }), { status: 200 }));
+  }) as unknown as typeof fetch;
+  const p = crearProveedor(cfgPrueba({ proveedor: "meta" }), f);
+  assertEquals(await p.enviarPlantilla!("56911111111", "resumen_pedidos", "es", ["3"]), "wamid.1");
+  assertEquals(llamadas[0].body, { messaging_product: "whatsapp", to: "56911111111", type: "template", template: { name: "resumen_pedidos", language: { code: "es" }, components: [{ type: "body", parameters: [{ type: "text", text: "3" }] }] } });
+});

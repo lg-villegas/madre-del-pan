@@ -27,8 +27,13 @@ export function mesChile(ahora: Date): string {
   return `${p.find((x) => x.type === "year")!.value}-${p.find((x) => x.type === "month")!.value}`;
 }
 
+/** Olga y quienes administran como ella (por ejemplo el dueño). */
+export function esAdmin(telefono: string, cfg: Config): boolean {
+  return telefono === cfg.numeroOlga || cfg.numerosAdmin.includes(telefono);
+}
+
 export function tipoSegunNumero(telefono: string, cfg: Config): TipoContacto | null {
-  if (telefono === cfg.numeroOlga || cfg.numerosEquipo.includes(telefono)) return "equipo";
+  if (esAdmin(telefono, cfg) || cfg.numerosEquipo.includes(telefono)) return "equipo";
   return null;
 }
 
@@ -43,7 +48,7 @@ export type Decision =
 export function decidir(opts: {
   cfg: Config;
   contacto: Contacto;
-  clase: "texto" | "imagen" | "otro";
+  clase: "texto" | "imagen" | "audio" | "otro";
   ahora: Date;
 }): Decision {
   const { cfg, contacto, clase, ahora } = opts;
@@ -51,7 +56,7 @@ export function decidir(opts: {
   if (cfg.soloNumeros.length && !cfg.soloNumeros.includes(contacto.telefono)) {
     return { accion: "ignorar", motivo: "modo prueba: número fuera de la lista" };
   }
-  if (contacto.telefono === cfg.numeroOlga) return clase === "imagen" ? { accion: "boleta" } : { accion: "olga" };
+  if (esAdmin(contacto.telefono, cfg)) return clase === "imagen" ? { accion: "boleta" } : { accion: "olga" };
   if (contacto.tipo === "equipo") return { accion: "registrar", motivo: "persona del equipo" };
   if (contacto.tipo === "proveedor") return { accion: "registrar", motivo: "proveedor: lo ve Olga" };
   if (estaPausado(contacto, ahora)) return { accion: "registrar", motivo: "Olga está atendiendo este chat" };

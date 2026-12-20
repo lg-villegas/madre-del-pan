@@ -11,8 +11,10 @@ import { crearDb } from "./db.ts";
 import { llamadorReal } from "./agente.ts";
 import { llamadorBetaReal } from "./boletas.ts";
 import { crearProveedor, igualSeguro, leerAviso, verificarAviso } from "./proveedor.ts";
-import { type Deps, procesarEvento } from "./procesar.ts";
+import { type Deps, enviar, procesarEvento } from "./procesar.ts";
 import { revisarConexion } from "./revisar.ts";
+import { enviarResumen } from "./resumen.ts";
+import { transcriptorGemini } from "./voz.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -56,12 +58,28 @@ function deps(): Deps {
     proveedor: crearProveedor(cfg),
     llamador: llamadorReal(claude),
     llamadorBeta: llamadorBetaReal(claude),
+    transcriptor: cfg.geminiKey ? transcriptorGemini(cfg.geminiKey, { modelo: cfg.modeloVoz }) : null,
   };
+}
+
+/**
+ * Resumen de pedidos para Olga. Lo pide el reloj de Supabase (pg_cron + pg_net) cada hora con el
+ * encabezado x-madre-cron; solo sale en las horas de WA_HORAS_RESUMEN y una vez por hora.
+ */
+export async function manejarResumen(req: Request, d: () => Deps = deps): Promise<Response> {
+  if (req.method !== "POST") return new Response("no", { status: 405 });
+  const dd = d();
+  const token = req.headers.get("x-madre-cron") ?? "";
+  if (!dd.cfg.cronToken || !igualSeguro(token, dd.cfg.cronToken)) return new Response("no", { status: 401 });
+  const ahora = (dd.ahora ?? (() => new Date()))();
+  const r = await enviarResumen({ db: dd.db, cfg: dd.cfg, proveedor: dd.proveedor, enviar: (tel, t) => enviar(dd, tel, t), ahora });
+  return new Response(JSON.stringify({ resultado: r }), { status: 200, headers: { "Content-Type": "application/json" } });
 }
 
 export async function manejar(req: Request, d: () => Deps = deps): Promise<Response> {
   const url = new URL(req.url);
   if (url.searchParams.get("revisar") === "1") return manejarRevision(req);
+  if (url.searchParams.get("resumen") === "1") return manejarResumen(req, d);
 
   // Verificación inicial que hace Meta al registrar el webhook.
   if (req.method === "GET") {

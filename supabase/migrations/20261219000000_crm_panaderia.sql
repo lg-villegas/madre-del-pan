@@ -28,8 +28,13 @@
 --   demanda_perdida + origen y contacto_id: lo que un cliente pidió por
 --                   WhatsApp y no había queda anotado como demanda perdida.
 --   entregar_pedido Función que pasa un pedido entregado a Ventas.
---   wa_stock,       Funciones de solo lectura para el agente de WhatsApp (solo
---   wa_fiado        con la llave de servicio).
+--   wa_fiado,       Funciones de solo lectura para el agente de WhatsApp (solo
+--                   con la llave de servicio). wa_disponible resta lo ya
+--   wa_disponible   reservado en pedidos que se retiran hoy.
+--   wa_crear_pedido El bot crea el pedido y lo confirma solo si hay stock
+--                   (o si es un encargo con la anticipación pedida).
+--   wa_resumenes    Los resúmenes de las 10:00 y 12:00 para Olga.
+--   productos       + anticipacion_dias y por_encargo (canapés, sin gluten).
 --
 -- Y vistas de solo lectura en el esquema "agente" (clientes, fiado y pedidos
 -- abiertos) para el rol agente_lectura que ya existe.
@@ -58,6 +63,7 @@ create table if not exists public.contactos (
   acepta_avisos boolean not null default false,                      -- consintió avisos fuera de la ventana de 24 h
   acepta_avisos_at timestamptz,
   notas text check (notas is null or length(notas) <= 500),
+  etiquetas text[] not null default '{}',                            -- para armar el buyer persona: "eventos", "sin gluten", "mayorista"…
   ultimo_entrante_at timestamptz,
   pausado_hasta timestamptz,
   necesita_olga boolean not null default false,
@@ -82,8 +88,13 @@ create table if not exists public.pedidos (
   nombre_cliente text check (nombre_cliente is null or length(nombre_cliente) <= 80),
   total_estimado numeric check (total_estimado is null or total_estimado >= 0),
   forma_pago text check (forma_pago is null or forma_pago in ('efectivo','transbank','transferencia','debe','otro')),
+  tipo_pago text not null default 'al_retirar' check (tipo_pago in ('al_retirar','transferencia')),
+  pago_estado text not null default 'pendiente' check (pago_estado in ('pendiente','comprobante','verificado','rechazado')),
+  comprobante_path text,
+  comprobante_datos jsonb,                                           -- lo que el bot leyó del comprobante: monto, fecha, banco, destinatario
   notas text check (notas is null or length(notas) <= 500),
   origen text not null default 'whatsapp' check (origen in ('whatsapp','app','web')),
+  confirmado_auto boolean not null default false,                    -- true: lo confirmó el bot porque había stock
   confirmado_por uuid,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -106,6 +117,17 @@ create table if not exists public.pedido_items (
   foreign key (negocio_id, producto_id) references public.productos(negocio_id, id) on delete set null (producto_id)
 );
 create index if not exists pedido_items_pedido on public.pedido_items (pedido_id);
+
+-- ---------- productos por encargo ----------
+-- anticipacion_dias: con cuántos días de anticipación se piden (canapés y pan sin gluten: 1).
+-- por_encargo: no se vende de vitrina, solo se hace cuando lo piden.
+alter table public.productos add column if not exists anticipacion_dias smallint not null default 0;
+alter table public.productos add column if not exists por_encargo boolean not null default false;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'productos_anticipacion_check') then
+    alter table public.productos add constraint productos_anticipacion_check check (anticipacion_dias between 0 and 14);
+  end if;
+end $$;
 
 -- ---------- ventas y compras: a quién (todo opcional) ----------
 alter table public.ventas add column if not exists contacto_id uuid;
@@ -169,7 +191,7 @@ create table if not exists public.wa_mensajes (
   contacto_id uuid,
   wa_id text not null,
   direccion text not null check (direccion in ('entrante','saliente','eco')),
-  clase text not null default 'texto' check (clase in ('texto','imagen','plantilla','otro')),
+  clase text not null default 'texto' check (clase in ('texto','imagen','audio','plantilla','otro')),
   texto text,
   media_path text,
   enviado_por text not null default 'agente' check (enviado_por in ('agente','cliente','olga')),
@@ -179,6 +201,8 @@ create table if not exists public.wa_mensajes (
 );
 create index if not exists wa_mensajes_contacto on public.wa_mensajes (contacto_id, created_at desc);
 create index if not exists wa_mensajes_salientes on public.wa_mensajes (negocio_id, created_at) where direccion = 'saliente';
+-- Para contar las notas de voz del día (límite gratis de Gemini).
+create index if not exists wa_mensajes_audios on public.wa_mensajes (negocio_id, created_at) where clase = 'audio';
 
 -- ---------- horarios ----------
 create table if not exists public.horarios (
@@ -202,7 +226,7 @@ create table if not exists public.dias_cerrados (
 create table if not exists public.wa_avisos (
   id uuid primary key default gen_random_uuid(),
   negocio_id uuid not null references public.negocios(id) on delete cascade,
-  tipo text not null check (tipo in ('pedido','derivado','sin_stock','tope_mes','proveedor','error')),
+  tipo text not null check (tipo in ('pedido','pago','derivado','sin_stock','tope_mes','proveedor','error')),
   texto text not null,
   contacto_id uuid,
   pedido_id uuid,
@@ -214,6 +238,18 @@ create table if not exists public.wa_avisos (
 );
 create unique index if not exists wa_avisos_tope_unico on public.wa_avisos (negocio_id, mes) where tipo = 'tope_mes';
 create index if not exists wa_avisos_sin_leer on public.wa_avisos (negocio_id, created_at desc) where not leido;
+
+-- ---------- resúmenes para Olga (10:00 y 12:00) ----------
+-- Uno por día y hora: así el resumen nunca sale dos veces aunque el reloj lo pida de nuevo.
+create table if not exists public.wa_resumenes (
+  negocio_id uuid not null references public.negocios(id) on delete cascade,
+  fecha date not null,
+  hora smallint not null check (hora between 0 and 23),
+  texto text not null,
+  enviado boolean not null default false,
+  created_at timestamptz not null default now(),
+  primary key (negocio_id, fecha, hora)
+);
 
 -- ---------- updated_at ----------
 drop trigger if exists contactos_updated_at on public.contactos;
@@ -227,7 +263,7 @@ create trigger pedidos_updated_at before update on public.pedidos
 do $$
 declare t text;
 begin
-  foreach t in array array['contactos','pedidos','pedido_items','fiado_abonos','wa_mensajes','horarios','dias_cerrados','wa_avisos'] loop
+  foreach t in array array['contactos','pedidos','pedido_items','fiado_abonos','wa_mensajes','horarios','dias_cerrados','wa_avisos','wa_resumenes'] loop
     execute format('alter table public.%1$s enable row level security', t);
     execute format('drop policy if exists %1$s_ver on public.%1$s', t);
     execute format('create policy %1$s_ver on public.%1$s for select using (privado.es_miembro(negocio_id))', t);
@@ -374,20 +410,6 @@ end $$;
 revoke all on function public.entregar_pedido(uuid, text) from public, anon;
 grant execute on function public.entregar_pedido(uuid, text) to authenticated, service_role;
 
--- ---------- stock para el agente de WhatsApp ----------
--- El esquema "agente" no se publica por la API; la función del agente lo lee por aquí, solo con la llave de servicio.
-create or replace function public.wa_stock(p_negocio uuid)
-returns table (producto_id uuid, nombre text, unidad_venta text, fecha_cierre date, deberia_haber numeric)
-language sql stable
-security definer
-set search_path = ''
-as $$
-  select s.producto_id, s.nombre, s.unidad_venta, s.fecha_cierre, s.deberia_haber
-  from agente.stock_actual s where s.negocio_id = p_negocio;
-$$;
-revoke all on function public.wa_stock(uuid) from public, anon, authenticated;
-grant execute on function public.wa_stock(uuid) to service_role;
-
 -- Saldo de fiado, para que Olga lo pregunte por WhatsApp. Solo la llave de servicio.
 create or replace function public.wa_fiado(p_negocio uuid)
 returns table (contacto_id uuid, nombre text, telefono text, saldo numeric, ultimo_fiado date)
@@ -400,6 +422,104 @@ as $$
 $$;
 revoke all on function public.wa_fiado(uuid) from public, anon, authenticated;
 grant execute on function public.wa_fiado(uuid) to service_role;
+
+-- ---------- lo que se puede vender: stock menos lo reservado ----------
+-- Para hoy: lo que debería haber (último cierre + producción − ventas − merma) menos lo que ya está
+-- reservado en pedidos abiertos que se retiran hoy. Para otro día todavía no hay producción: disponible null.
+create or replace function public.wa_disponible(p_negocio uuid, p_fecha date)
+returns table (producto_id uuid, nombre text, unidad_venta text, por_encargo boolean, anticipacion_dias smallint,
+               deberia_haber numeric, reservado numeric, disponible numeric)
+language sql stable
+security definer
+set search_path = ''
+as $$
+  with res as (
+    select i.producto_id, sum(i.cantidad) as cant
+    from public.pedido_items i join public.pedidos p on p.id = i.pedido_id
+    where p.negocio_id = p_negocio and p.estado in ('pendiente','confirmado','listo')
+      and (p.retiro_at at time zone 'America/Santiago')::date = p_fecha and i.producto_id is not null
+    group by 1)
+  select pr.id, pr.nombre, pr.unidad_venta, pr.por_encargo, pr.anticipacion_dias, s.deberia_haber, coalesce(r.cant, 0),
+    case when p_fecha = (now() at time zone 'America/Santiago')::date and s.deberia_haber is not null
+         then s.deberia_haber - coalesce(r.cant, 0) end
+  from public.productos pr
+  left join agente.stock_actual s on s.producto_id = pr.id
+  left join res r on r.producto_id = pr.id
+  where pr.negocio_id = p_negocio and pr.activo;
+$$;
+revoke all on function public.wa_disponible(uuid, date) from public, anon, authenticated;
+grant execute on function public.wa_disponible(uuid, date) to service_role;
+
+-- ---------- el bot crea el pedido y lo confirma solo si hay stock ----------
+-- Todo en un paso y con candado por negocio, para que dos clientes no se lleven la misma última unidad.
+--   · Encargos (anticipacion_dias > 0): solo si el retiro es con esa anticipación.
+--   · Para hoy: solo si hay disponible. Si hoy no hay conteo (falta el cierre), queda pendiente para Olga.
+--   · Para otro día: se confirma y entra en lo que hay que producir.
+-- p_items: [{ "producto_id": "...", "cantidad": 12 }]. Devuelve { ok, pedido_id, estado, total, problemas, sin_conteo }.
+create or replace function public.wa_crear_pedido(p_negocio uuid, p_contacto uuid, p_nombre text, p_retiro timestamptz,
+                                                  p_items jsonb, p_notas text, p_tipo_pago text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_fecha date := (p_retiro at time zone 'America/Santiago')::date;
+  v_hoy date := (now() at time zone 'America/Santiago')::date;
+  it jsonb; pr record; d record; v_cant numeric;
+  problemas jsonb := '[]'; sin_conteo jsonb := '[]'; lineas jsonb := '[]';
+  v_total numeric := 0; v_id uuid := gen_random_uuid(); v_estado text;
+begin
+  perform pg_advisory_xact_lock(hashtext('pedidos:' || p_negocio::text));
+  if p_retiro is null or p_retiro < now() then
+    return jsonb_build_object('ok', false, 'problemas', jsonb_build_array(jsonb_build_object('tipo','hora','detalle','La hora de retiro ya pasó o falta.')));
+  end if;
+  if coalesce(p_tipo_pago,'') not in ('al_retirar','transferencia') then
+    return jsonb_build_object('ok', false, 'problemas', jsonb_build_array(jsonb_build_object('tipo','pago','detalle','Falta cómo paga: al retirar o por transferencia.')));
+  end if;
+  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+    return jsonb_build_object('ok', false, 'problemas', jsonb_build_array(jsonb_build_object('tipo','vacio','detalle','El pedido no tiene productos.')));
+  end if;
+  for it in select * from jsonb_array_elements(p_items) loop
+    v_cant := nullif(it->>'cantidad','')::numeric;
+    select id, nombre, precio_venta, unidad_venta, anticipacion_dias, por_encargo into pr
+      from public.productos where id = (it->>'producto_id')::uuid and negocio_id = p_negocio and activo;
+    if pr.id is null or not (v_cant > 0) then
+      problemas := problemas || jsonb_build_object('tipo','producto','detalle','Producto o cantidad no válidos.');
+      continue;
+    end if;
+    if pr.anticipacion_dias > 0 and v_fecha < v_hoy + pr.anticipacion_dias then
+      problemas := problemas || jsonb_build_object('tipo','anticipacion','producto',pr.nombre,
+        'desde', (v_hoy + pr.anticipacion_dias)::text,
+        'detalle', pr.nombre || ' se pide con ' || pr.anticipacion_dias || ' día(s) de anticipación.');
+    elsif pr.anticipacion_dias = 0 and not pr.por_encargo and v_fecha = v_hoy then
+      select * into d from public.wa_disponible(p_negocio, v_hoy) x where x.producto_id = pr.id;
+      if d.disponible is null then
+        sin_conteo := sin_conteo || to_jsonb(pr.nombre);
+      elsif d.disponible < v_cant then
+        problemas := problemas || jsonb_build_object('tipo','falta','producto',pr.nombre,'disponible',greatest(floor(d.disponible),0),
+          'detalle', 'De ' || pr.nombre || ' quedan ' || greatest(floor(d.disponible),0) || '.');
+      end if;
+    end if;
+    lineas := lineas || jsonb_build_object('producto_id', pr.id, 'descripcion', pr.nombre, 'cantidad', v_cant,
+      'unidad', case when pr.unidad_venta = 'g' then 'g' else 'unidad' end, 'precio_unitario', pr.precio_venta,
+      'subtotal', round(pr.precio_venta * v_cant));
+    v_total := v_total + round(pr.precio_venta * v_cant);
+  end loop;
+  if jsonb_array_length(problemas) > 0 then
+    return jsonb_build_object('ok', false, 'problemas', problemas);
+  end if;
+  v_estado := case when jsonb_array_length(sin_conteo) > 0 then 'pendiente' else 'confirmado' end;
+  insert into public.pedidos (id, negocio_id, contacto_id, estado, retiro_at, nombre_cliente, total_estimado, tipo_pago, notas, origen, confirmado_auto)
+  values (v_id, p_negocio, p_contacto, v_estado, p_retiro, nullif(trim(p_nombre),''), v_total, p_tipo_pago, nullif(trim(p_notas),''), 'whatsapp', v_estado = 'confirmado');
+  insert into public.pedido_items (negocio_id, pedido_id, producto_id, descripcion, cantidad, unidad, precio_unitario, subtotal)
+  select p_negocio, v_id, (l->>'producto_id')::uuid, l->>'descripcion', (l->>'cantidad')::numeric, l->>'unidad',
+         (l->>'precio_unitario')::numeric, (l->>'subtotal')::numeric
+  from jsonb_array_elements(lineas) l;
+  return jsonb_build_object('ok', true, 'pedido_id', v_id, 'estado', v_estado, 'total', v_total, 'sin_conteo', sin_conteo);
+end $$;
+revoke all on function public.wa_crear_pedido(uuid, uuid, text, timestamptz, jsonb, text, text) from public, anon, authenticated;
+grant execute on function public.wa_crear_pedido(uuid, uuid, text, timestamptz, jsonb, text, text) to service_role;
 
 -- ============================================================================
 -- PASO APARTE (no se ejecuta): crear un contacto por cada nombre anotado en

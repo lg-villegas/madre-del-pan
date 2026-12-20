@@ -142,6 +142,23 @@ export async function revisarConexion(env: Env, f: Fetch = fetch): Promise<Paso[
     }
   }
 
+  // Opcionales: no se prueban contra Google ni el banco; solo se dice si están.
+  pasos.push({
+    paso: "Notas de voz",
+    ok: env("GEMINI_API_KEY") ? true : null,
+    detalle: env("GEMINI_API_KEY") ? "Hay llave de Gemini: el asistente transcribe las notas de voz." : "Sin GEMINI_API_KEY: el asistente pide a los clientes que escriban en vez de mandar audios.",
+  });
+  pasos.push({
+    paso: "Datos para transferir",
+    ok: env("WA_DATOS_TRANSFERENCIA") ? true : null,
+    detalle: env("WA_DATOS_TRANSFERENCIA") ? "El asistente da los datos al confirmar un pedido por transferencia." : "Sin WA_DATOS_TRANSFERENCIA: el asistente dice que Olga manda los datos.",
+  });
+  pasos.push({
+    paso: "Resumen de las 10 y 12",
+    ok: env("WA_CRON_TOKEN") ? true : null,
+    detalle: env("WA_CRON_TOKEN") ? "El reloj de Supabase puede pedir el resumen." : "Sin WA_CRON_TOKEN: el resumen no sale solo (Olga puede pedirlo escribiendo \"resumen\").",
+  });
+
   const solo = (env("WA_SOLO_NUMEROS") ?? "").split(",").map(soloDigitos).filter(Boolean);
   pasos.push({
     paso: "Modo",

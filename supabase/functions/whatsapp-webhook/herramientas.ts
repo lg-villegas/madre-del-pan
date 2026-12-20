@@ -1,13 +1,18 @@
 // Herramientas que el agente puede usar. Las de clientes leen precios, stock y
-// horarios, anotan pedidos "pendiente" y lo que pidieron y no había; las de Olga
-// administran pedidos, contactos y consultan el fiado.
+// horarios, toman pedidos (que se confirman solos si hay stock) y anotan lo que
+// pidieron y no había; las de Olga revisan el resumen, pagos, pedidos, encargos,
+// proveedores y el fiado.
 
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Config } from "./config.ts";
 import { soloDigitos } from "./config.ts";
 import { chileAInstante, enChile, NOMBRE_DIA, textoFechaHora } from "./fechas.ts";
-import type { Contacto, Db, FormaPago, ItemPedido, Producto, Proveedor, Stock } from "./tipos.ts";
+import type { Contacto, Db, Disponible, FormaPago, Producto, Proveedor, TipoPago } from "./tipos.ts";
 import { ventanaAbierta } from "./reglas.ts";
+import { clp, codigo, detalleItems, normalizar } from "./texto.ts";
+import { armarResumen, datosResumen } from "./resumen.ts";
+
+export { normalizar };
 
 export interface Contexto {
   db: Db;
@@ -40,7 +45,7 @@ export const HERRAMIENTAS_CLIENTE: Herramienta[] = [
   {
     name: "ver_stock",
     description:
-      "Dice si queda un producto hoy y cuánto, con el mismo cálculo que usa Olga en la app (último cierre + lo producido − lo vendido). Úsala cuando pregunten si hay o quedan productos. Si el resultado dice que no se sabe, no prometas nada: di que Olga confirma.",
+      "Dice si queda un producto hoy y cuánto se puede pedir: el conteo de Olga más lo producido hoy, menos lo vendido y lo ya reservado en pedidos. Úsala cuando pregunten si hay o quedan productos. Si el resultado dice que no se sabe, no prometas nada.",
     input_schema: obj({ texto: { type: "string", description: "Parte del nombre del producto, por ejemplo 'marraqueta'" } }),
     strict: true,
   },
@@ -63,7 +68,7 @@ export const HERRAMIENTAS_CLIENTE: Herramienta[] = [
   {
     name: "crear_pedido",
     description:
-      "Anota un encargo del cliente. Queda pendiente hasta que Olga lo confirme. Úsala solo cuando el cliente ya dijo qué productos, cuántos y cuándo retira, y te confirmó el resumen.",
+      "Guarda el pedido del cliente. Se confirma solo si hay stock (o si es un encargo pedido con la anticipación necesaria); si no hay, no se guarda y dice cuánto queda. Úsala solo cuando el cliente ya dijo qué productos, cuántos, cuándo retira y cómo paga, y te confirmó el resumen.",
     input_schema: obj({
       items: {
         type: "array",
@@ -73,7 +78,8 @@ export const HERRAMIENTAS_CLIENTE: Herramienta[] = [
         }),
       },
       fecha_retiro: { type: "string", description: "AAAA-MM-DD en hora de Chile" },
-      hora_retiro: { type: "string", description: "HH:MM en hora de Chile (24 horas)" },
+      hora_retiro: { type: "string", description: "HH:MM en hora de Chile (24 horas). Vacío si el cliente no dijo: se usa la hora de retiro de siempre." },
+      tipo_pago: { type: "string", enum: ["al_retirar", "transferencia"], description: "transferencia si paga ahora por transferencia; al_retirar si paga cuando lo retira" },
       nombre: { type: "string", description: "Nombre de quien retira" },
       notas: { type: "string", description: "Detalles extra; vacío si no hay" },
     }),
@@ -94,13 +100,56 @@ export const HERRAMIENTAS_CLIENTE: Herramienta[] = [
   {
     name: "derivar_a_olga",
     description:
-      "Pasa la conversación a Olga y deja de contestar en este chat. Úsala con reclamos, alergias o ingredientes que no sabes, pedidos grandes o para eventos, precios especiales, pagos, o si el cliente pide hablar con una persona.",
+      "Pasa la conversación a Olga y deja de contestar en este chat. Úsala con reclamos, alergias o ingredientes que no sabes, pedidos grandes o para eventos que no están en la lista, precios especiales, problemas con un pago, o si el cliente pide hablar con una persona.",
     input_schema: obj({ motivo: { type: "string", description: "Resumen corto para Olga" } }),
     strict: true,
   },
 ];
 
 export const HERRAMIENTAS_OLGA: Herramienta[] = [
+  {
+    name: "ver_resumen",
+    description: "Arma ahora el resumen de pedidos (lo mismo que llega a las 10 y a las 12): pedidos de hoy, por confirmar, pagos por revisar, encargos, lo que faltó y mensajes de proveedores.",
+    input_schema: obj({}),
+    strict: true,
+  },
+  {
+    name: "verificar_pago",
+    description:
+      "Marca el pago por transferencia de un pedido como verificado (Olga lo vio en el banco; queda registrado en la app) o rechazado (no llegó o no calza). Si avisar_cliente es true, le escribe al cliente.",
+    input_schema: obj({
+      pedido: { type: "string", description: "Los primeros 6 caracteres del código del pedido" },
+      estado: { type: "string", enum: ["verificado", "rechazado"] },
+      avisar_cliente: { type: "boolean" },
+    }),
+    strict: true,
+  },
+  {
+    name: "configurar_encargo",
+    description: "Cambia con cuántos días de anticipación se pide un producto (canapés, pan sin gluten: 1) y si se hace solo por encargo. Úsala solo cuando Olga lo pida.",
+    input_schema: obj({
+      producto: { type: "string", description: "Nombre del producto" },
+      anticipacion_dias: { type: "number", description: "0 a 14. 0 = se vende de vitrina." },
+      por_encargo: { type: "boolean", description: "true si solo se hace cuando lo piden" },
+    }),
+    strict: true,
+  },
+  {
+    name: "ver_proveedores",
+    description: "Lista los proveedores guardados y si se les puede escribir ahora por WhatsApp (escribieron en las últimas 24 horas).",
+    input_schema: obj({}),
+    strict: true,
+  },
+  {
+    name: "escribir_a_proveedor",
+    description:
+      "Le manda a un proveedor el mensaje que Olga dictó, palabra por palabra. Solo funciona si el proveedor escribió en las últimas 24 horas. Úsala solo si Olga dijo claramente a quién y qué decir.",
+    input_schema: obj({
+      proveedor: { type: "string", description: "Nombre o teléfono del proveedor" },
+      mensaje: { type: "string", description: "El texto exacto que Olga quiere mandar" },
+    }),
+    strict: true,
+  },
   {
     name: "ver_pedidos_abiertos",
     description: "Lista los pedidos pendientes, confirmados y listos que aún no se entregan.",
@@ -145,23 +194,24 @@ export const HERRAMIENTAS_OLGA: Herramienta[] = [
   },
 ];
 
-export function normalizar(s: string): string {
-  return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
-}
-
-const clp = (n: number) => "$" + Math.round(n).toLocaleString("es-CL");
-
 export function describirPrecio(p: Producto): string {
   return p.unidad_venta === "g" ? `${clp(p.precio_venta * 1000)} el kilo (${clp(p.precio_venta * 100)} los 100 g)` : `${clp(p.precio_venta)} c/u`;
 }
 
-/** Lo que el agente puede decir del stock de un producto, sin inventar. */
-export function describirStock(s: Stock): { hay: "si" | "no" | "no_se_sabe"; cuanto?: string; nota?: string } {
-  if (s.deberia_haber == null) return { hay: "no_se_sabe", nota: "Hoy no hay conteo de este producto: no prometas nada, dile que Olga confirma." };
-  const q = Math.max(0, Math.floor(s.deberia_haber));
-  if (q <= 0) return { hay: "no" };
-  const cuanto = s.unidad_venta === "g" ? (q >= 1000 ? `${(q / 1000).toLocaleString("es-CL", { maximumFractionDigits: 1 })} kg` : `${q} g`) : `${q} ${q === 1 ? "unidad" : "unidades"}`;
-  return { hay: "si", cuanto, nota: "Es lo que indica la app ahora; puede cambiar si alguien compra antes. No reserves: para apartar, toma un pedido." };
+function cantidad(q: number, unidad: string): string {
+  return unidad === "g" ? (q >= 1000 ? `${(q / 1000).toLocaleString("es-CL", { maximumFractionDigits: 1 })} kg` : `${q} g`) : `${q} ${q === 1 ? "unidad" : "unidades"}`;
+}
+
+/** Lo que el agente puede decir del stock de hoy de un producto, sin inventar. */
+export function describirDisponible(s: Disponible): { hay: "si" | "no" | "no_se_sabe" | "por_encargo"; cuanto?: string; nota?: string } {
+  if (s.por_encargo || s.anticipacion_dias > 0) {
+    const d = Math.max(1, s.anticipacion_dias);
+    return { hay: "por_encargo", nota: `Se hace por encargo: hay que pedirlo con ${d} ${d === 1 ? "día" : "días"} de anticipación. Ofrécele tomar el pedido.` };
+  }
+  if (s.disponible == null) return { hay: "no_se_sabe", nota: "Hoy todavía no hay conteo: no prometas cantidad. Si quiere pedir, toma el pedido; queda para que Olga lo confirme." };
+  const q = Math.max(0, Math.floor(s.disponible));
+  if (q <= 0) return { hay: "no", nota: s.reservado > 0 ? "Lo que queda ya está reservado en otros pedidos." : undefined };
+  return { hay: "si", cuanto: cantidad(q, s.unidad_venta), nota: "Puede cambiar si alguien compra en el local. Para asegurarlo, toma el pedido." };
 }
 
 /** Busca un producto por nombre. Devuelve uno, varios candidatos o ninguno. */
@@ -178,10 +228,6 @@ export function encontrarProducto(productos: Producto[], nombre: string): { uno?
   return { varios: parcial };
 }
 
-function codigo(id: string) {
-  return id.slice(0, 6).toUpperCase();
-}
-
 export async function ejecutar(nombre: string, input: Record<string, unknown>, ctx: Contexto): Promise<{ texto: string; derivado?: boolean }> {
   const { db, contacto, ahora } = ctx;
   const j = (x: unknown) => ({ texto: JSON.stringify(x) });
@@ -191,14 +237,14 @@ export async function ejecutar(nombre: string, input: Record<string, unknown>, c
       const q = normalizar(String(input.texto ?? ""));
       const lista = q ? todos.filter((p) => normalizar(p.nombre).includes(q) || q.split(" ").some((w) => w.length > 3 && normalizar(p.nombre).includes(w))) : todos;
       if (!lista.length) return j({ encontrados: 0, nota: "No hay productos con ese nombre. Ofrece ver la lista o pregúntale a Olga." });
-      return j({ encontrados: lista.length, productos: lista.slice(0, 40).map((p) => ({ nombre: p.nombre, precio: describirPrecio(p), se_vende_por: p.unidad_venta === "g" ? "peso (gramos)" : "unidad" })) });
+      return j({ encontrados: lista.length, productos: lista.slice(0, 40).map((p) => ({ nombre: p.nombre, precio: describirPrecio(p), se_vende_por: p.unidad_venta === "g" ? "peso (gramos)" : "unidad", ...((p.anticipacion_dias ?? 0) > 0 || p.por_encargo ? { encargo: `pedir con ${Math.max(1, p.anticipacion_dias ?? 0)} día(s) de anticipación` } : {}) })) });
     }
     case "ver_stock": {
       const q = normalizar(String(input.texto ?? ""));
-      const st = await db.stock();
+      const st = await db.disponible(enChile(ahora).fecha);
       const lista = q ? st.filter((s) => normalizar(s.nombre).includes(q) || q.split(" ").some((w) => w.length > 3 && normalizar(s.nombre).includes(w))) : [];
       if (!lista.length) return j({ encontrados: 0, nota: "No vendemos un producto con ese nombre. Si lo quería, usa anotar_sin_stock y ofrécele otra cosa." });
-      return j({ productos: lista.slice(0, 10).map((s) => ({ nombre: s.nombre, ...describirStock(s) })) });
+      return j({ productos: lista.slice(0, 10).map((s) => ({ nombre: s.nombre, ...describirDisponible(s) })) });
     }
     case "anotar_sin_stock": {
       const txt = String(input.producto ?? "").trim().slice(0, 80);
@@ -225,18 +271,20 @@ export async function ejecutar(nombre: string, input: Record<string, unknown>, c
       const productos = await db.productosActivos();
       const itemsIn = (input.items as { producto: string; cantidad: number }[]) ?? [];
       if (!itemsIn.length) return j({ error: "El pedido no tiene productos." });
-      const items: ItemPedido[] = [];
+      const items: { producto_id: string; cantidad: number }[] = [];
+      const nombres: string[] = [];
       for (const it of itemsIn) {
         const r = encontrarProducto(productos, it.producto);
-        if (!r.uno) {
-          return j({ error: `No encontré un único producto para "${it.producto}".`, opciones: (r.varios ?? []).slice(0, 8).map((p) => p.nombre) });
-        }
+        if (!r.uno) return j({ error: `No encontré un único producto para "${it.producto}".`, opciones: (r.varios ?? []).slice(0, 8).map((p) => p.nombre) });
         if (!(it.cantidad > 0)) return j({ error: `Cantidad inválida para ${r.uno.nombre}.` });
-        const unidad = r.uno.unidad_venta === "g" ? "g" : "unidad";
-        items.push({ producto_id: r.uno.id, descripcion: r.uno.nombre, cantidad: it.cantidad, unidad, precio_unitario: r.uno.precio_venta, subtotal: Math.round(r.uno.precio_venta * it.cantidad) });
+        items.push({ producto_id: r.uno.id, cantidad: it.cantidad });
+        nombres.push(`${r.uno.unidad_venta === "g" ? `${it.cantidad} g` : it.cantidad} ${r.uno.nombre}`);
       }
-      const retiro = chileAInstante(String(input.fecha_retiro ?? ""), String(input.hora_retiro ?? ""));
-      if (!retiro) return j({ error: "Falta la fecha u hora de retiro en formato AAAA-MM-DD y HH:MM." });
+      const tipoPago = String(input.tipo_pago ?? "") as TipoPago;
+      if (tipoPago !== "al_retirar" && tipoPago !== "transferencia") return j({ error: "Falta saber si paga al retirar o por transferencia." });
+      const hora = String(input.hora_retiro ?? "").trim() || ctx.cfg.horaRetiro;
+      const retiro = chileAInstante(String(input.fecha_retiro ?? ""), hora);
+      if (!retiro) return j({ error: "Falta la fecha de retiro en formato AAAA-MM-DD (y la hora en HH:MM si no es la de siempre)." });
       if (retiro.getTime() < ahora.getTime()) return j({ error: "La hora de retiro ya pasó." });
       const local = enChile(retiro);
       const hs = await db.horarios();
@@ -248,19 +296,34 @@ export async function ejecutar(nombre: string, input: Record<string, unknown>, c
         if (!abierto) advertencias.push("Esa hora está fuera del horario de atención.");
       }
       if (advertencias.length) return j({ error: advertencias.join(" "), nota: "Pídele otra fecha u hora. El pedido no se guardó." });
-      const total = items.reduce((s, i) => s + (i.subtotal ?? 0), 0);
       const nombreCliente = String(input.nombre ?? "").trim() || contacto.nombre;
-      const id = await db.crearPedido({ contacto_id: contacto.id, nombre_cliente: nombreCliente, retiro_at: retiro.toISOString(), notas: String(input.notas ?? "").trim() || null, items, total_estimado: total });
+      const r = await db.crearPedidoAuto({ contacto_id: contacto.id, nombre: nombreCliente, retiro_at: retiro.toISOString(), items, notas: String(input.notas ?? "").trim() || null, tipo_pago: tipoPago });
+      if (!r.ok || !r.pedido_id) {
+        return j({ guardado: false, problemas: r.problemas ?? [], nota: "El pedido NO se guardó. Explícale al cliente qué falta (cuánto queda, o desde qué día se puede pedir) y ofrece cambiar cantidad, producto o día." });
+      }
       if (nombreCliente && !contacto.nombre) await db.actualizarContacto(contacto.id, { nombre: nombreCliente });
-      const resumen = items.map((i) => `${i.unidad === "g" ? `${i.cantidad} g` : i.cantidad} ${i.descripcion}`).join(", ");
-      const avisoPedido = `Pedido nuevo ${codigo(id)} de ${nombreCliente ?? "+" + contacto.telefono}: ${resumen}. Retira ${textoFechaHora(retiro)}. Total estimado ${clp(total)}.`;
-      await db.aviso({ tipo: "pedido", texto: avisoPedido, contacto_id: contacto.id, pedido_id: id });
-      await ctx.avisarOlga?.(avisoPedido + " Escríbeme \"confirmar " + codigo(id) + "\" o \"rechazar " + codigo(id) + "\".");
-      return j({ guardado: true, codigo: codigo(id), resumen, retiro: textoFechaHora(retiro), total_estimado: clp(total), estado: "pendiente: Olga lo confirma" });
+      const resumen = nombres.join(", ");
+      const total = r.total ?? 0;
+      const confirmado = r.estado === "confirmado";
+      await db.aviso({ tipo: "pedido", texto: `Pedido ${codigo(r.pedido_id)} de ${nombreCliente ?? "+" + contacto.telefono}: ${resumen}. Retira ${textoFechaHora(retiro)}. ${clp(total)}, ${tipoPago === "transferencia" ? "por transferencia" : "paga al retirar"}. ${confirmado ? "Confirmado solo." : "Te toca confirmarlo (no había conteo)."}`, contacto_id: contacto.id, pedido_id: r.pedido_id });
+      const out: Record<string, unknown> = { guardado: true, codigo: codigo(r.pedido_id), resumen, retiro: textoFechaHora(retiro), total: clp(total) };
+      if (confirmado) {
+        out.estado = "confirmado";
+        if (tipoPago === "transferencia") {
+          if (ctx.cfg.datosTransferencia) {
+            out.datos_transferencia = ctx.cfg.datosTransferencia;
+            out.nota = `Dale estos datos tal cual, el monto exacto (${clp(total)}) y pídele que mande el pantallazo de la transferencia por este chat.`;
+          } else out.nota = "Olga le manda los datos para transferir; no inventes datos bancarios.";
+        } else out.nota = "Paga al retirar.";
+      } else {
+        out.estado = "pendiente";
+        out.nota = `Queda pendiente: hoy no hay conteo de ${(r.sin_conteo ?? []).join(", ") || "algunos productos"}. Olga lo confirma en el resumen de las 10 o de las 12 (o apenas lo vea). ${tipoPago === "transferencia" ? "No pidas la transferencia todavía: los datos se dan cuando esté confirmado." : ""}`;
+      }
+      return j(out);
     }
     case "ver_mis_pedidos": {
       const ps = await db.pedidosDeContacto(contacto.id, 5);
-      return j({ pedidos: ps.map((p) => ({ codigo: codigo(p.id), estado: p.estado, retiro: p.retiro_at ? textoFechaHora(new Date(p.retiro_at)) : null, total_estimado: p.total_estimado != null ? clp(p.total_estimado) : null })) });
+      return j({ pedidos: ps.map((p) => ({ codigo: codigo(p.id), estado: p.estado, retiro: p.retiro_at ? textoFechaHora(new Date(p.retiro_at)) : null, total: p.total_estimado != null ? clp(p.total_estimado) : null, pago: p.tipo_pago === "transferencia" ? (p.pago_estado ?? "pendiente") : "al retirar" })) });
     }
     case "guardar_nombre": {
       const n = String(input.nombre ?? "").trim().slice(0, 80);
@@ -277,6 +340,47 @@ export async function ejecutar(nombre: string, input: Record<string, unknown>, c
     }
 
     // ---------- solo Olga ----------
+    case "ver_resumen": {
+      return { texto: armarResumen(await datosResumen(db, ahora)) };
+    }
+    case "verificar_pago": {
+      const ref = String(input.pedido ?? "").trim().toLowerCase();
+      const cand = (await db.pedidosAbiertos()).filter((p) => p.id.toLowerCase().startsWith(ref) && p.tipo_pago === "transferencia");
+      if (cand.length !== 1) return j({ error: cand.length ? "Hay más de un pedido con ese código." : "No encontré un pedido abierto por transferencia con ese código." });
+      const estado = String(input.estado) === "verificado" ? "verificado" : "rechazado";
+      await db.marcarPago(cand[0].id, estado);
+      let avisado = false;
+      if (input.avisar_cliente && cand[0].telefono) {
+        avisado = await ctx.enviarA(cand[0].telefono, estado === "verificado"
+          ? `¡Recibimos tu pago! Tu pedido ${codigo(cand[0].id)} está pagado. Te esperamos en Madre del Pan.`
+          : `Hola, no encontramos tu transferencia del pedido ${codigo(cand[0].id)}. ¿Me mandas de nuevo el comprobante o lo revisas con tu banco?`);
+      }
+      return j({ guardado: true, codigo: codigo(cand[0].id), pago: estado, cliente_avisado: avisado });
+    }
+    case "configurar_encargo": {
+      const r = encontrarProducto(await db.productosActivos(), String(input.producto ?? ""));
+      if (!r.uno) return j({ error: "No encontré un único producto con ese nombre.", opciones: (r.varios ?? []).slice(0, 8).map((p) => p.nombre) });
+      const dias = Math.round(Number(input.anticipacion_dias));
+      if (!(dias >= 0 && dias <= 14)) return j({ error: "Los días de anticipación van de 0 a 14." });
+      await db.configurarEncargo(r.uno.id, dias, Boolean(input.por_encargo));
+      return j({ guardado: true, producto: r.uno.nombre, anticipacion_dias: dias, por_encargo: Boolean(input.por_encargo) });
+    }
+    case "ver_proveedores": {
+      const ps = await db.proveedores();
+      if (!ps.length) return j({ proveedores: [], nota: "No hay proveedores guardados. Se marcan con marcar_contacto (tipo proveedor)." });
+      return j({ proveedores: ps.map((p) => ({ nombre: p.nombre ?? "sin nombre", telefono: "+" + p.telefono, notas: p.notas, se_le_puede_escribir: ventanaAbierta(p.ultimo_entrante_at, ahora) })) });
+    }
+    case "escribir_a_proveedor": {
+      const q = String(input.proveedor ?? "").trim();
+      const msg = String(input.mensaje ?? "").trim().slice(0, 1000);
+      if (!q || !msg) return j({ error: "Falta a quién o qué decirle." });
+      const ps = await db.proveedores();
+      const tel = soloDigitos(q);
+      const cand = tel.length >= 8 ? ps.filter((p) => p.telefono.endsWith(tel)) : ps.filter((p) => p.nombre && normalizar(p.nombre).includes(normalizar(q)));
+      if (cand.length !== 1) return j({ error: cand.length ? "Hay más de un proveedor con ese nombre." : "No encontré ese proveedor.", opciones: cand.slice(0, 6).map((p) => p.nombre) });
+      const enviado = await ctx.enviarA(cand[0].telefono, msg);
+      return j({ enviado, proveedor: cand[0].nombre, nota: enviado ? undefined : "No se pudo: el proveedor no escribió en las últimas 24 horas (WhatsApp cobra por escribir fuera de ese plazo). Que Olga le escriba desde la app de WhatsApp Business." });
+    }
     case "ver_pedidos_abiertos": {
       const ps = await db.pedidosAbiertos();
       return j({
@@ -285,8 +389,9 @@ export async function ejecutar(nombre: string, input: Record<string, unknown>, c
           estado: p.estado,
           cliente: p.nombre_cliente ?? (p.telefono ? "+" + p.telefono : null),
           retiro: p.retiro_at ? textoFechaHora(new Date(p.retiro_at)) : null,
-          detalle: (p.items ?? []).map((i) => `${i.unidad === "g" ? `${i.cantidad} g` : i.cantidad} ${i.descripcion}`).join(", "),
-          total_estimado: p.total_estimado != null ? clp(p.total_estimado) : null,
+          detalle: detalleItems(p.items),
+          total: p.total_estimado != null ? clp(p.total_estimado) : null,
+          pago: p.tipo_pago === "transferencia" ? `transferencia: ${p.pago_estado ?? "pendiente"}` : "al retirar",
         })),
       });
     }
@@ -308,7 +413,10 @@ export async function ejecutar(nombre: string, input: Record<string, unknown>, c
       if (input.avisar_cliente && cand[0].telefono) {
         const estandar: Record<string, string> = {
           listo: `¡Hola! Tu pedido ${codigo(p.id)} ya está listo para retirar en Madre del Pan.`,
-          confirmado: `¡Hola! Tu pedido ${codigo(p.id)} quedó confirmado${p.retiro_at ? ` para el ${textoFechaHora(new Date(p.retiro_at))}` : ""}. Te esperamos en Madre del Pan.`,
+          confirmado: `¡Hola! Tu pedido ${codigo(p.id)} quedó confirmado${p.retiro_at ? ` para el ${textoFechaHora(new Date(p.retiro_at))}` : ""}.` +
+            (cand[0].tipo_pago === "transferencia" && ctx.cfg.datosTransferencia && cand[0].pago_estado !== "verificado"
+              ? ` Para pagar, transfiere ${cand[0].total_estimado != null ? clp(cand[0].total_estimado) : "el total"} a: ${ctx.cfg.datosTransferencia}. Mándame el pantallazo por aquí.`
+              : " Te esperamos en Madre del Pan."),
           rechazado: `Hola, lamentablemente no vamos a poder preparar tu pedido ${codigo(p.id)}. Si quieres te ayudo a cambiar la fecha o los productos.`,
           entregado: `¡Gracias por tu compra en Madre del Pan!`,
           cancelado: `Tu pedido ${codigo(p.id)} quedó cancelado.`,

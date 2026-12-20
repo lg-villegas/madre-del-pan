@@ -69,6 +69,7 @@ export function leerAvisoMeta(cuerpo: J): Evento[] {
           const base = { tipo: "entrante" as const, id: String(m.id), de, nombre: nombres.get(de), fecha: fechaDe(m.timestamp) };
           if (m.type === "text") out.push({ ...base, clase: "texto", texto: m.text?.body ?? "" });
           else if (m.type === "image") out.push({ ...base, clase: "imagen", imagen: { id: m.image?.id, mime: m.image?.mime_type, caption: m.image?.caption }, texto: m.image?.caption });
+          else if (m.type === "audio") out.push({ ...base, clase: "audio", audio: { id: m.audio?.id, mime: m.audio?.mime_type } });
           else if (m.type === "button") out.push({ ...base, clase: "texto", texto: m.button?.text ?? "" });
           else if (m.type === "interactive") out.push({ ...base, clase: "texto", texto: m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? "" });
           else out.push({ ...base, clase: "otro", texto: `[${m.type}]` });
@@ -97,6 +98,7 @@ export function leerAvisoYcloud(cuerpo: J): Evento[] {
     };
     if (m.type === "text") return [{ ...base, clase: "texto", texto: m.text?.body ?? "" }];
     if (m.type === "image") return [{ ...base, clase: "imagen", imagen: { id: m.image?.id, link: m.image?.link, mime: m.image?.mime_type, caption: m.image?.caption }, texto: m.image?.caption }];
+    if (m.type === "audio") return [{ ...base, clase: "audio", audio: { id: m.audio?.id, link: m.audio?.link, mime: m.audio?.mime_type } }];
     return [{ ...base, clase: "otro", texto: `[${m.type}]` }];
   }
   if (cuerpo?.type === "whatsapp.smb.message.echoes") {
@@ -162,6 +164,22 @@ export function crearProveedor(cfg: Config, f: typeof fetch = fetch): Proveedor 
           body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: para, type: "text", text: { preview_url: false, body: texto } }),
         }),
         "Envío WhatsApp",
+      );
+      return j.messages?.[0]?.id ?? null;
+    },
+    async enviarPlantilla(para, nombre, idioma, parametros) {
+      const j = await revisar(
+        await f(rutaEnvio, {
+          method: "POST",
+          headers: { ...auth, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            messaging_product: "whatsapp",
+            to: para,
+            type: "template",
+            template: { name: nombre, language: { code: idioma }, components: parametros.length ? [{ type: "body", parameters: parametros.map((t) => ({ type: "text", text: t })) }] : [] },
+          }),
+        }),
+        "Envío de plantilla",
       );
       return j.messages?.[0]?.id ?? null;
     },

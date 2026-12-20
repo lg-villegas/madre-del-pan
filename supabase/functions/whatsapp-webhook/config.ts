@@ -19,6 +19,25 @@ export interface Config {
   metaPhoneNumberId: string | null;
   /** Id de la cuenta de WhatsApp Business en Meta (solo para revisar la conexión). */
   wabaId: string | null;
+  /** Otros números que administran como Olga (por ejemplo el dueño). */
+  numerosAdmin: string[];
+  /** Texto con los datos para transferir (banco, cuenta, RUT, correo). Lo da el bot solo al confirmar un pedido por transferencia. */
+  datosTransferencia: string | null;
+  /** Nombre del titular de la cuenta, para revisar que el comprobante vaya a la panadería. */
+  titularTransferencia: string | null;
+  /** Hora de retiro si el cliente no dice otra (HH:MM). */
+  horaRetiro: string;
+  /** Horas de Chile en que Olga recibe el resumen de pedidos. */
+  horasResumen: number[];
+  /** Plantilla aprobada en Meta para avisar del resumen cuando Olga no ha escrito en 24 horas (tiene costo). */
+  plantillaResumen: string | null;
+  /** Clave que usa el reloj de Supabase para pedir el resumen. */
+  cronToken: string | null;
+  /** Llave de Gemini para transcribir notas de voz (plan gratis de Google). Sin llave, el bot pide que escriban. */
+  geminiKey: string | null;
+  modeloVoz: string;
+  /** Máximo de notas de voz que se transcriben al día (el plan gratis permite 300). */
+  topeVozDia: number;
   modeloChat: string;
   modeloBoletas: string;
   apagado: boolean;
@@ -56,6 +75,16 @@ export function leerConfig(env: (k: string) => string | undefined = (k) => Deno.
     waToken: req("WA_TOKEN"),
     metaPhoneNumberId: env("WA_META_PHONE_NUMBER_ID") ?? null,
     wabaId: env("WA_WABA_ID") ?? null,
+    numerosAdmin: lista(env("WA_NUMEROS_ADMIN")),
+    datosTransferencia: env("WA_DATOS_TRANSFERENCIA")?.trim() || null,
+    titularTransferencia: env("WA_TRANSFERENCIA_TITULAR")?.trim() || null,
+    horaRetiro: /^\d{1,2}:\d{2}$/.test(env("WA_HORA_RETIRO") ?? "") ? env("WA_HORA_RETIRO")! : "18:00",
+    horasResumen: (env("WA_HORAS_RESUMEN") ?? "10,12").split(",").map((h) => Number(h.trim())).filter((h) => Number.isInteger(h) && h >= 0 && h <= 23),
+    plantillaResumen: env("WA_PLANTILLA_RESUMEN")?.trim() || null,
+    cronToken: env("WA_CRON_TOKEN")?.trim() || null,
+    geminiKey: env("GEMINI_API_KEY")?.trim() || null,
+    modeloVoz: env("WA_MODELO_VOZ") ?? "gemini-transcribe-1",
+    topeVozDia: Number(env("WA_TOPE_VOZ_DIA") ?? 280),
     modeloChat: env("WA_MODELO_CHAT") ?? "claude-haiku-5-5",
     modeloBoletas: env("WA_MODELO_BOLETAS") ?? "claude-sonnet-5-5",
     apagado: (env("WA_APAGADO") ?? "") === "1",

@@ -32,8 +32,11 @@ function metaFalsa(o: { numero?: string; expira?: number; callback?: string; cam
 
 Deno.test("revisar: todo bien", async () => {
   const { f, pedidos } = metaFalsa();
-  const pasos = await revisarConexion((k) => BASE[k], f);
+  const pasos = await revisarConexion((k) => ({ ...BASE, GEMINI_API_KEY: "g", WA_DATOS_TRANSFERENCIA: "Banco", WA_CRON_TOKEN: "r" } as Record<string, string>)[k], f);
   assert(pasos.every((p) => p.ok === true), JSON.stringify(pasos));
+  // sin los opcionales no hay error, solo aviso
+  const sinOpcionales = await revisarConexion((k) => BASE[k], metaFalsa().f);
+  assert(sinOpcionales.every((p) => p.ok !== false), JSON.stringify(sinOpcionales));
   // la clave secreta nunca va en una dirección; el token solo en debug_token, que Meta pide así
   assert(pedidos.every((u) => !u.includes("secreto")));
   assert(pedidos.filter((u) => u.includes("tok-sistema")).every((u) => u.includes("/debug_token")));
