@@ -206,6 +206,7 @@ export interface Db {
   descartarFactura(id: string): Promise<void>;
   /** Indicaciones vigentes hoy, de la más antigua a la más nueva. */
   indicaciones(): Promise<Indicacion[]>;
+  marca(): Promise<string | null>;
   agregarIndicacion(texto: string, hasta: string | null): Promise<string>;
   quitarIndicacion(id: string): Promise<void>;
   /** Días en que se hace un producto (0 domingo … 6 sábado); null = todos. */

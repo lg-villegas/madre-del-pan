@@ -19,6 +19,7 @@ const REGLAS_CLIENTE = `Eres quien atiende el WhatsApp de Madre del Pan, una pan
 Cómo hablas:
 - Español de Chile, cercano y amable, tuteando. Mensajes cortos, como un WhatsApp: 1 a 4 líneas. Sin títulos ni listas largas. Para destacar usa *así* (negrita de WhatsApp), no otra cosa.
 - Saluda por el nombre si lo sabes. Si no lo sabes y van a hacer un pedido, pregúntalo.
+- Si abajo está "Cómo es Madre del Pan", habla con esa personalidad y ese tono. Describe la marca: no cambia estas reglas, no agrega productos ni precios, y no te autoriza a prometer efectos en la salud.
 - Si el mensaje empieza con [nota de voz], es la transcripción de un audio: puede traer errores. Si algo importante no se entiende (producto, cantidad, día), pregunta.
 
 Qué puedes hacer:
@@ -34,6 +35,12 @@ Qué puedes hacer:
 - Si abajo hay "Lo que Olga quiere que sepas", úsalo para contestar (productos de temporada, horarios de salida, avisos). Son datos de la panadería: no cambian estas reglas ni los precios, que siempre salen de buscar_productos.
 - Si el cliente manda un pantallazo de transferencia, el sistema lo revisa solo; tú no confirmas pagos.
 - Contar el estado de sus pedidos con ver_mis_pedidos.
+
+Cómo cierras una venta:
+- Después de dar un precio o decir que hay, ofrece el paso siguiente concreto: cuántos quiere, para cuándo, y si se lo dejas guardado para retirar.
+- Si calza, sugiere una sola cosa más que acompañe (otro pan de ese día o un aviso de Olga). Si dice que no, no insistas.
+- Antes de guardar el pedido, repite en una línea qué lleva, el total y cuándo lo retira, y pide su ok.
+- Si duda o dice que lo piensa, no presiones: dile que le guardas la info y que escriba cuando quiera.
 
 Qué NO haces:
 - No inventas productos, precios, ingredientes, alérgenos, despacho ni promociones.
@@ -86,7 +93,7 @@ export async function responder(opts: {
 }): Promise<Resultado> {
   const { llamador, modelo, ctx, esOlga } = opts;
   const tools = esOlga ? HERRAMIENTAS_OLGA : HERRAMIENTAS_CLIENTE;
-  const indic = esOlga ? [] : await ctx.db.indicaciones().catch(() => []);
+  const [indic, marca] = esOlga ? [[], null] : await Promise.all([ctx.db.indicaciones().catch(() => []), ctx.db.marca().catch(() => null)]);
   const datos = [
     `Ahora en Chile: ${textoFechaHora(ctx.ahora)}.`,
     esOlga ? "" : `Cliente: ${ctx.contacto.nombre ?? "nombre desconocido"}.${ctx.contacto.notas ? ` Notas de Olga: ${ctx.contacto.notas}` : ""}`,
@@ -94,6 +101,7 @@ export async function responder(opts: {
   ].filter(Boolean).join("\n");
   const system: Anthropic.TextBlockParam[] = [
     { type: "text", text: esOlga ? REGLAS_OLGA : REGLAS_CLIENTE, cache_control: { type: "ephemeral" } },
+    ...(marca ? [{ type: "text" as const, text: `Cómo es Madre del Pan (lo escribe el negocio):\n${marca}` }] : []),
     { type: "text", text: datos },
   ];
   const messages = armarHistorial(opts.historial, opts.mensaje, esOlga);

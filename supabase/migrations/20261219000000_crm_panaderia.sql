@@ -37,6 +37,7 @@
 --   productos       + anticipacion_dias y por_encargo (canapés, sin gluten) y
 --                   dias_horneado (multigrano lunes y jueves, etc.).
 --   wa_indicaciones Lo que Olga o el dueño quieren que el asistente sepa y diga
+--   wa_marca        Cómo es la marca y cómo habla el asistente (uno por negocio)
 --                   (pan de jamón grande estos días, a qué hora sale…), con fecha de término.
 --
 -- Y vistas de solo lectura en el esquema "agente" (clientes, fiado y pedidos
@@ -260,6 +261,22 @@ create table if not exists public.wa_indicaciones (
 );
 create index if not exists wa_indicaciones_activas on public.wa_indicaciones (negocio_id) where activo;
 
+-- ---------- cómo es la marca (valores y forma de hablar; se edita en la app) ----------
+create table if not exists public.wa_marca (
+  negocio_id uuid primary key references public.negocios(id) on delete cascade,
+  texto text not null check (length(trim(texto)) between 20 and 3000),
+  updated_at timestamptz not null default now()
+);
+-- Primera versión, resumida del manual de marca de Madre del Pan en Notion.
+insert into public.wa_marca (negocio_id, texto)
+select id, $marca$Madre del Pan es una panadería artesanal: pan de masa madre y prefermentos, panes integrales, de centeno, avena y sin gluten, y el pan tradicional chileno y venezolano de cada día.
+Personalidad: cuidadora y cercana. Nos importa que la familia coma rico y bien, que el pan llegue fresco y que todo se haga con higiene.
+Tono: cálido, familiar y artesanal. Habla del pan recién horneado, de compartirlo en la mesa y del cuidado con que se hace; sin exagerar.
+Servicio: atento, ordenado y confiable, para que cada pedido se sienta bien cuidado.
+Cuando calce, cuenta que el pan es de masa madre o que sale recién horneado. No prometas efectos en la salud y no cuentes recetas ni fórmulas.$marca$
+from public.negocios where nombre ilike '%madre del pan%'
+on conflict (negocio_id) do nothing;
+
 -- ---------- resúmenes para Olga (10:00 y 12:00) ----------
 -- Uno por día y hora: así el resumen nunca sale dos veces aunque el reloj lo pida de nuevo.
 create table if not exists public.wa_resumenes (
@@ -279,12 +296,15 @@ create trigger contactos_updated_at before update on public.contactos
 drop trigger if exists pedidos_updated_at on public.pedidos;
 create trigger pedidos_updated_at before update on public.pedidos
   for each row execute function public.tocar_updated_at();
+drop trigger if exists wa_marca_updated_at on public.wa_marca;
+create trigger wa_marca_updated_at before update on public.wa_marca
+  for each row execute function public.tocar_updated_at();
 
 -- ---------- permisos (mismo patrón que el resto de la app) ----------
 do $$
 declare t text;
 begin
-  foreach t in array array['contactos','pedidos','pedido_items','fiado_abonos','wa_mensajes','horarios','dias_cerrados','wa_avisos','wa_resumenes','wa_indicaciones'] loop
+  foreach t in array array['contactos','pedidos','pedido_items','fiado_abonos','wa_mensajes','horarios','dias_cerrados','wa_avisos','wa_resumenes','wa_indicaciones','wa_marca'] loop
     execute format('alter table public.%1$s enable row level security', t);
     execute format('drop policy if exists %1$s_ver on public.%1$s', t);
     execute format('create policy %1$s_ver on public.%1$s for select using (privado.es_miembro(negocio_id))', t);
@@ -304,7 +324,7 @@ begin
     execute format('drop policy if exists %1$s_ingresar on public.%1$s', t);
     execute format('create policy %1$s_ingresar on public.%1$s for insert with check (privado.es_miembro(negocio_id))', t);
   end loop;
-  foreach t in array array['horarios','dias_cerrados','wa_indicaciones'] loop
+  foreach t in array array['horarios','dias_cerrados','wa_indicaciones','wa_marca'] loop
     execute format('drop policy if exists %1$s_ingresar on public.%1$s', t);
     execute format('create policy %1$s_ingresar on public.%1$s for insert with check (privado.es_gestor(negocio_id))', t);
   end loop;

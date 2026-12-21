@@ -158,6 +158,10 @@ export function crearDb(sb: SupabaseClient, negocioId: string): Db {
     async descartarFactura(id) {
       ok(await sb.from("facturas").delete().eq("id", id).eq("negocio_id", negocioId).eq("estado", "pendiente"), "Descartar factura");
     },
+    async marca() {
+      const r = ok(await sb.from("wa_marca").select("texto").eq("negocio_id", negocioId).maybeSingle(), "Leer marca") as { texto: string } | null;
+      return r?.texto?.trim() || null;
+    },
     async indicaciones() {
       const hoy = enChile(new Date()).fecha;
       return (ok(await sb.from("wa_indicaciones").select("id,texto,hasta").eq("negocio_id", negocioId).eq("activo", true).or(`hasta.is.null,hasta.gte.${hoy}`).order("created_at").limit(30), "Leer indicaciones") ?? []) as Indicacion[];

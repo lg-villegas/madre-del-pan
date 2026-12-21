@@ -121,6 +121,12 @@ select cron.schedule('resumen-olga', '0 * * * *', $$
 - "Lo que el asistente debe saber": avisos en palabras de Olga o del dueño (por ejemplo, "esta semana hay pan de jamón grande, sale a las 17:00"), con fecha de término. El asistente los usa al contestar; no cambian sus reglas ni los precios.
 - Las dos cosas se cargan en Más → WhatsApp, o dictándoselas al asistente desde el número de Olga o de un administrador.
 
+**Voz de la marca y cierre de venta** (pedido del 21 de diciembre)
+- Tabla `wa_marca`, una por negocio: valores, personalidad y tono. La primera versión resume el manual "Madre del Pan (Manual)" de Notion (personalidad cuidadora, tono cálido, familiar y artesanal, higiene y frescura). Se edita en Más → WhatsApp → "Cómo habla el asistente" (dueño o encargada); otro negocio escribe la suya.
+- El asistente la recibe solo al hablar con clientes. Describe la marca: no cambia reglas ni precios, y no lo autoriza a prometer efectos en la salud ni a contar recetas.
+- Cierre de venta: después de un precio ofrece el paso siguiente (cuántos, para cuándo, guardarlo para retirar), sugiere a lo más una cosa más que acompañe sin insistir, y antes de guardar repite qué lleva, el total y la hora de retiro.
+- La vista previa ya no trae el simulador "Probar el WhatsApp": la app es para Olga y la prueba real se hace con el número de prueba de Meta.
+
 **Administradores**: además de Olga, `WA_NUMEROS_ADMIN` (por ejemplo el número del dueño) usa las mismas herramientas.
 
 ## Lo que quedó hecho en la rama

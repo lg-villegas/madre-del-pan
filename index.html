@@ -2590,18 +2590,20 @@ async function whatsapp(){
   if(!enLinea()) return sinSenal("WhatsApp");
   const inicioHoy=new Date(`${hoy()}T00:00`).toISOString(), inicioMes=new Date(`${hoy().slice(0,8)}01T00:00`).toISOString();
   const audios=desde=>sb.from("wa_mensajes").select("id",{ count:"exact", head:true }).eq("clase","audio").eq("direccion","entrante").not("texto","is",null).gte("created_at",desde);
-  const [av, ct, ah, am, pe, ind] = await Promise.all([
+  const [av, ct, ah, am, pe, ind, mc] = await Promise.all([
     sb.from("wa_avisos").select("id,tipo,texto,contacto_id,created_at").eq("leido",false).order("created_at",{ascending:false}).limit(50),
     sb.from("contactos").select("id,nombre,telefono").eq("necesita_olga",true).limit(50),
     audios(inicioHoy), audios(inicioMes),
     sb.from("productos").select("id,nombre,anticipacion_dias,por_encargo,dias_horneado").eq("activo",true).order("nombre").limit(500),
-    sb.from("wa_indicaciones").select("id,texto,hasta,created_at").eq("activo",true).or(`hasta.is.null,hasta.gte.${hoy()}`).order("created_at").limit(30) ]);
+    sb.from("wa_indicaciones").select("id,texto,hasta,created_at").eq("activo",true).or(`hasta.is.null,hasta.gte.${hoy()}`).order("created_at").limit(30),
+    sb.from("wa_marca").select("texto,updated_at").eq("negocio_id",S.negocio).maybeSingle() ]);
   if(S.tab!=="whatsapp") return;
   if(av.error) return crmError("WhatsApp",av.error);
   const esperan=ct.data||[];
   const vozHoy=ah.error?null:(ah.count??0), vozMes=am.error?null:(am.count??0);
   const prods=pe.error?[]:(pe.data||[]), encargo=prods.filter(p=>(p.anticipacion_dias||0)>0||p.por_encargo||p.dias_horneado?.length);
   const inds=ind.error?null:(ind.data||[]);
+  const marca=mc.error?null:(mc.data||{ texto:"", updated_at:null });
   const DSEM=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"], ORDEN=[1,2,3,4,5,6,0];
   const diasTxt=ds=>{ const n=ORDEN.filter(d=>ds.includes(d)).map(d=>DSEM[d]); return n.length<2?(n[0]||""):`${n.slice(0,-1).join(", ")} y ${n.at(-1)}`; };
   const descEnc=p=>[p.dias_horneado?.length?`Se hace los ${diasTxt(p.dias_horneado)}`:"", (p.anticipacion_dias||0)>0||p.por_encargo?`${p.por_encargo?"solo por encargo, ":""}${Math.max(1,p.anticipacion_dias||0)} ${Math.max(1,p.anticipacion_dias||0)===1?"día":"días"} antes`:""].filter(Boolean).join(" · ");
@@ -2614,6 +2616,9 @@ async function whatsapp(){
   ${gestor()?`<label for="int">Aviso nuevo</label><textarea id="int" rows="3" maxlength="600" placeholder="Ej: Esta semana hay pan de jamón grande. Sale a las 17:00."></textarea>
   <label for="inh">Hasta el día <span class="opcional">(opcional)</span></label><input id="inh" type="date" min="${hoy()}">
   <button class="btn sec" id="bin" type="submit">Guardar aviso</button>`:""}</form>`:""}
+  ${marca?`<form class="card" id="fmar" novalidate><h2>Cómo habla el asistente</h2><p class="sub">Los valores y el tono de la marca. El asistente los usa en cada respuesta; los precios y productos siempre salen de la app.</p>
+  ${gestor()?`<textarea id="mrt" rows="9" maxlength="3000" placeholder="Ej: Somos una panadería artesanal de masa madre. Hablamos cálido y cercano…">${esc(marca.texto||"")}</textarea>
+  ${marca.updated_at?`<p class="ayuda">Cambiado el ${esc(fechaTxt(marca.updated_at.slice(0,10)))}.</p>`:""}<button class="btn sec" id="bmr" type="submit">Guardar</button>`:`<p class="ayuda">${esc(marca.texto||"Todavía no está escrito.")}</p>`}</form>`:""}
   ${prods.length?`<form class="card" id="fenc" novalidate><h2>Días de horneado y encargos</h2><p class="sub">Si un pan no se hace hoy y no queda, el asistente ofrece el próximo día en que se hace. Los encargos no se aceptan para antes de los días de anticipación.</p>
   ${encargo.length?encargo.map(p=>`<div class="item"><div>${esc(p.nombre)}<small>${esc(descEnc(p))}</small></div></div>`).join(""):`<p class="ayuda">Todavía no hay productos con días ni encargos.</p>`}
   ${gestor()?`<label for="enp">Producto</label><input id="enp" list="dlen" autocomplete="off" placeholder="Ej: Pan de centeno"><datalist id="dlen">${prods.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>
@@ -2646,6 +2651,12 @@ async function whatsapp(){
     const { error } = await sb.from("productos").update({ anticipacion_dias:d, por_encargo:x, dias_horneado:dh }).eq("id",p.id);
     if(error){ b.disabled=false; return toast(`No se pudo guardar: ${motivo(error)}.`); }
     toast(`${p.nombre}: ${descEnc({ ...p, anticipacion_dias:d, por_encargo:x, dias_horneado:dh })||"se hace todos los días y se vende de vitrina"}.`); whatsapp(); };
+  if($("#bmr")) $("#fmar").onsubmit=async e=>{ e.preventDefault();
+    const t=$("#mrt").value.trim(); if(t.length<20) return toast("Escribe al menos un par de líneas sobre la marca.");
+    const b=$("#bmr"); if(b.disabled) return; b.disabled=true;
+    const { error } = await sb.from("wa_marca").upsert({ negocio_id:S.negocio, texto:t },{ onConflict:"negocio_id" });
+    if(error){ b.disabled=false; return toast(`No se pudo guardar: ${motivo(error)}.`); }
+    toast("Guardado: el asistente ya habla así."); whatsapp(); };
   if($("#bin")) $("#find").onsubmit=async e=>{ e.preventDefault();
     const t=$("#int").value.trim(); if(t.length<3) return toast("Escribe el aviso.");
     const h=$("#inh").value||null, b=$("#bin"); if(b.disabled) return; b.disabled=true;

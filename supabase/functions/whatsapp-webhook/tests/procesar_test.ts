@@ -566,6 +566,30 @@ Deno.test("indicaciones: Olga dicta el aviso del pan de jamón y el asistente lo
   assertMatch(sistema, /Lo que Olga quiere que sepas:\n- Esta semana hay pan de jamón grande, sale a las 17:00\./);
 });
 
+Deno.test("marca: el asistente recibe la voz de la marca con clientes, pero no con Olga", async () => {
+  const { db, claude, deps } = armar({
+    guion: [
+      respuesta("end_turn", [{ type: "text", text: "¡Hola! Sí, hay pan amasado recién horneado." }]),
+      respuesta("end_turn", [{ type: "text", text: "Hoy van 3 pedidos." }]),
+    ],
+  });
+  db.marcaTexto = "Panadería artesanal de masa madre. Tono cálido y familiar.";
+  await procesarEvento(deps, texto(CLIENTE, "hola, ¿hay pan amasado?"));
+  const sisCliente = (claude.llamadas[0].system as { text: string }[]).map((b) => b.text).join("\n");
+  assertMatch(sisCliente, /Cómo es Madre del Pan \(lo escribe el negocio\):\nPanadería artesanal de masa madre/);
+  assertMatch(sisCliente, /Cómo cierras una venta:/);
+  await procesarEvento(deps, texto(OLGA, "¿cuántos pedidos van?"));
+  const sisOlga = (claude.llamadas[1].system as { text: string }[]).map((b) => b.text).join("\n");
+  assertEquals(sisOlga.includes("Cómo es Madre del Pan"), false);
+});
+
+Deno.test("marca: sin texto de marca el asistente funciona igual", async () => {
+  const { claude, deps } = armar({ guion: [respuesta("end_turn", [{ type: "text", text: "Hola." }])] });
+  await procesarEvento(deps, texto(CLIENTE, "hola"));
+  const sis = (claude.llamadas[0].system as { text: string }[]).map((b) => b.text).join("\n");
+  assertEquals(sis.includes("Cómo es Madre del Pan (lo escribe"), false);
+});
+
 Deno.test("indicaciones: una vencida ya no se usa, y Olga puede quitar una", async () => {
   const { db, claude, deps } = armar({
     guion: [

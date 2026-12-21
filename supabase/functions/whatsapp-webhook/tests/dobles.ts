@@ -71,6 +71,7 @@ export class DbFalsa implements Db {
   resumenes: { fecha: string; hora: number; texto: string; enviado: boolean; created_at: string }[] = [];
   encargos: Record<string, { dias: number; porEncargo: boolean }> = {};
   indicacionesGuardadas: (Indicacion & { activo: boolean })[] = [];
+  marcaTexto: string | null = null;
   horneado: Record<string, number[] | null> = {};
   sinStock: Record<string, unknown>[] = [];
   ventas: Record<string, unknown>[] = [];
@@ -241,6 +242,9 @@ export class DbFalsa implements Db {
   configurarEncargo(id: string, dias: number, porEncargo: boolean) {
     this.encargos[id] = { dias, porEncargo };
     return Promise.resolve();
+  }
+  marca() {
+    return Promise.resolve(this.marcaTexto);
   }
   indicaciones() {
     const hoy = enChile(this.reloj()).fecha;
