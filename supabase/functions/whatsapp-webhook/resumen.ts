@@ -1,4 +1,4 @@
-// Resumen de pedidos para Olga, a las 10:00 y a las 12:00 (hora de Chile).
+// Resumen de pedidos para Olga, a las 7, 10, 12, 17 y 20 horas de Chile (WA_HORAS_RESUMEN).
 // Lo pide el reloj de Supabase (pg_cron) cada hora; solo sale en las horas configuradas y una vez por hora.
 // Queda guardado en wa_resumenes, así Olga también lo ve en la app aunque no se le pueda escribir.
 
@@ -43,6 +43,14 @@ export function armarResumen(d: DatosResumen): string {
   if (porConfirmar.length) partes.push(`*Te toca confirmar* (no había conteo de stock):\n${porConfirmar.map((p) => linea(p)).join("\n")}\nEscríbeme "confirmar CÓDIGO" o "rechazar CÓDIGO".`);
   if (pagos.length) partes.push(`*Pagos por revisar en el banco*:\n${pagos.map((p) => linea(p)).join("\n")}\nCuando lo veas, escríbeme "pago CÓDIGO ok" o "pago CÓDIGO no".`);
   partes.push(deHoy.length ? `*Para hoy* (${deHoy.length}):\n${deHoy.map((p) => linea(p)).join("\n")}` : "*Para hoy*: ningún pedido.");
+  const apartado = new Map<string, { descripcion: string; unidad: string; cantidad: number }>();
+  for (const p of deHoy) for (const i of p.items ?? []) {
+    const k = `${i.producto_id ?? i.descripcion}|${i.unidad}`;
+    const a = apartado.get(k) ?? { descripcion: i.descripcion, unidad: i.unidad, cantidad: 0 };
+    a.cantidad += Number(i.cantidad) || 0;
+    apartado.set(k, a);
+  }
+  if (apartado.size) partes.push(`*Apartado para hoy* (no vender de vitrina): ${[...apartado.values()].sort((a, b) => a.descripcion.localeCompare(b.descripcion, "es")).map((a) => a.unidad === "g" ? `${a.cantidad} g de ${a.descripcion}` : `${a.cantidad} ${a.descripcion}`).join(", ")}.`);
   if (despues.length) partes.push(`*Encargos de mañana en adelante* (${despues.length}):\n${despues.map((p) => linea(p, true)).join("\n")}`);
   if (atrasados.length) partes.push(`*No se retiraron* (quedaron abiertos):\n${atrasados.map((p) => linea(p, true)).join("\n")}`);
   if (d.sinStock.length) partes.push(`*Pidieron y no había hoy*: ${d.sinStock.slice(0, 8).map((s) => `${s.producto} (${s.veces})`).join(", ")}.`);

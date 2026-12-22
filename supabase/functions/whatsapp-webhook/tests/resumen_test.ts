@@ -42,8 +42,16 @@ Deno.test("resumen: separa hoy, por confirmar, pagos por revisar, encargos, falt
   assertMatch(t, /Para hoy\* \(3\)[^]*AAAAAA Ana 18:00: 10 Hallullas\. \$2\.000, paga al retirar/);
   assertMatch(t, /Encargos de mañana[^]*DDDDDD Pía domingo 20\/12\/2026 18:00: 50 Canapes surtidos/);
   assertMatch(t, /Pan de queso mini \(3\)/);
+  assertMatch(t, /Apartado para hoy\* \(no vender de vitrina\): 30 Hallullas\./);
   assertMatch(t, /Molino Sur/);
   assert(t.length < 4096);
+});
+
+Deno.test("resumen: por defecto sale a las 7, 10, 12, 17 y 20", async () => {
+  const { leerConfig } = await import("../config.ts");
+  const env: Record<string, string> = { WA_NEGOCIO_ID: "n", WA_NUMERO_OLGA: "56911111111", WA_WEBHOOK_TOKEN: "w", WA_TOKEN: "t" };
+  assertEquals(leerConfig((k) => env[k]).horasResumen, [7, 10, 12, 17, 20]);
+  assertEquals(leerConfig((k) => ({ ...env, WA_HORAS_RESUMEN: "8,18" })[k]).horasResumen, [8, 18]);
 });
 
 Deno.test("resumen: a las 10 sale una sola vez a Olga, y a las 11 no sale", async () => {

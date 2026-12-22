@@ -79,7 +79,7 @@ export function leerConfig(env: (k: string) => string | undefined = (k) => Deno.
     datosTransferencia: env("WA_DATOS_TRANSFERENCIA")?.trim() || null,
     titularTransferencia: env("WA_TRANSFERENCIA_TITULAR")?.trim() || null,
     horaRetiro: /^\d{1,2}:\d{2}$/.test(env("WA_HORA_RETIRO") ?? "") ? env("WA_HORA_RETIRO")! : "18:00",
-    horasResumen: (env("WA_HORAS_RESUMEN") ?? "10,12").split(",").map((h) => Number(h.trim())).filter((h) => Number.isInteger(h) && h >= 0 && h <= 23),
+    horasResumen: (env("WA_HORAS_RESUMEN") ?? "7,10,12,17,20").split(",").map((h) => Number(h.trim())).filter((h) => Number.isInteger(h) && h >= 0 && h <= 23),
     plantillaResumen: env("WA_PLANTILLA_RESUMEN")?.trim() || null,
     cronToken: env("WA_CRON_TOKEN")?.trim() || null,
     geminiKey: env("GEMINI_API_KEY")?.trim() || null,

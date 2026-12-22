@@ -154,7 +154,7 @@ export async function revisarConexion(env: Env, f: Fetch = fetch): Promise<Paso[
     detalle: env("WA_DATOS_TRANSFERENCIA") ? "El asistente da los datos al confirmar un pedido por transferencia." : "Sin WA_DATOS_TRANSFERENCIA: el asistente dice que Olga manda los datos.",
   });
   pasos.push({
-    paso: "Resumen de las 10 y 12",
+    paso: "Resúmenes del día",
     ok: env("WA_CRON_TOKEN") ? true : null,
     detalle: env("WA_CRON_TOKEN") ? "El reloj de Supabase puede pedir el resumen." : "Sin WA_CRON_TOKEN: el resumen no sale solo (Olga puede pedirlo escribiendo \"resumen\").",
   });

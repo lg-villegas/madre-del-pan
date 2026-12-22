@@ -93,8 +93,9 @@ Olga no anota ni confirma pedidos de WhatsApp. El asistente contesta, toma el pe
 - Cuando el cliente manda la imagen, Claude la lee (monto, fecha, banco, destinatario, número de operación), se compara con el total del pedido y con el titular (`WA_TRANSFERENCIA_TITULAR`), y la foto queda guardada en la carpeta privada `boletas/…/comprobantes`.
 - El pago queda *por revisar en el banco*: el asistente ve una imagen, no el banco. Olga toca "Pago verificado" en Pedidos (queda registrado como transferencia) o "No llegó"; también puede escribir "pago CÓDIGO ok".
 
-**Resumen de las 10 y 12** (`?resumen=1`)
-- Por confirmar, pagos por revisar, pedidos de hoy, encargos de mañana en adelante, los que no se retiraron, lo que pidieron y no había, clientes que esperan respuesta y mensajes de proveedores.
+**Resúmenes del día: 7, 10, 12, 17 y 20 horas** (`?resumen=1`, horas en `WA_HORAS_RESUMEN`; pedido del 22 de diciembre)
+- Por confirmar, pagos por revisar, pedidos de hoy, lo apartado para hoy por producto (para no venderlo de vitrina), encargos de mañana en adelante, los que no se retiraron, lo que pidieron y no había, clientes que esperan respuesta y mensajes de proveedores.
+- Cinco resúmenes al día son unos 150 mensajes al mes de las 1.000 respuestas gratis de Meta. Si Olga no escribió al asistente en las últimas 24 horas, Meta no deja mandarlo gratis: el de las 7 suele quedar en la app salvo que ella escriba algo la noche anterior.
 - Sale una sola vez por hora (`wa_resumenes`) y queda en Más → Pedidos aunque no se pueda mandar por WhatsApp (Olga no escribió en 24 horas). Con `WA_PLANTILLA_RESUMEN` sale por plantilla, que Meta cobra.
 - Lo pide el reloj de Supabase cada hora. Se activa con su sí, así (no aplicado):
 

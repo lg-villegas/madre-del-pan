@@ -109,7 +109,7 @@ export const HERRAMIENTAS_CLIENTE: Herramienta[] = [
 export const HERRAMIENTAS_OLGA: Herramienta[] = [
   {
     name: "ver_resumen",
-    description: "Arma ahora el resumen de pedidos (lo mismo que llega a las 10 y a las 12): pedidos de hoy, por confirmar, pagos por revisar, encargos, lo que faltó y mensajes de proveedores.",
+    description: "Arma ahora el resumen de pedidos (lo mismo que llega a las 7, 10, 12, 17 y 20): pedidos de hoy, por confirmar, pagos por revisar, encargos, lo que faltó y mensajes de proveedores.",
     input_schema: obj({}),
     strict: true,
   },
