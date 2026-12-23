@@ -4,6 +4,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Contacto, Db, Disponible, Factura, Indicacion, Pedido, ResultadoPedido } from "./tipos.ts";
 import { chileAInstante, enChile } from "./fechas.ts";
 
+/** Marca de lo que Olga anotó por WhatsApp (conteo o producción), para poder deshacerlo. */
+const NOTA_WA = "Por WhatsApp";
+
 const CAMPOS_CONTACTO = "id,telefono,nombre,tipo,notas,ultimo_entrante_at,pausado_hasta,necesita_olga";
 
 function ok<T>(r: { data: T; error: { message: string; code?: string } | null }, que: string): T {
@@ -175,6 +178,27 @@ export function crearDb(sb: SupabaseClient, negocioId: string): Db {
     },
     async configurarDiasHorneado(productoId, dias) {
       ok(await sb.from("productos").update({ dias_horneado: dias }).eq("id", productoId).eq("negocio_id", negocioId), "Guardar días de horneado");
+    },
+    async registrarStock(tipo, fecha, filas) {
+      if (!filas.length) return 0;
+      const base = { ...n, fecha, notas: NOTA_WA, registrado_por: null };
+      if (tipo === "conteo") {
+        ok(await sb.from("stock_cierres").insert(filas.map((f) => ({ ...base, producto_id: f.producto_id, cantidad: f.cantidad, teorico: f.teorico ?? null }))), "Guardar conteo");
+      } else {
+        ok(await sb.from("produccion").insert(filas.map((f) => ({ ...base, producto_id: f.producto_id, cantidad: f.cantidad, origen: "app" }))), "Guardar producción");
+      }
+      return filas.length;
+    },
+    async deshacerStockWhatsapp(desde) {
+      // deno-lint-ignore no-explicit-any
+      const leer = async (tabla: string): Promise<any[]> => ok(await sb.from(tabla).select("id,cantidad,created_at,productos(nombre)").eq("negocio_id", negocioId).eq("notas", NOTA_WA).gte("created_at", desde).order("created_at", { ascending: false }), "Leer lo anotado por WhatsApp") ?? [];
+      const [c, p] = await Promise.all([leer("stock_cierres"), leer("produccion")]);
+      const ultC = c[0]?.created_at ?? "", ultP = p[0]?.created_at ?? "";
+      if (!ultC && !ultP) return [];
+      const [tabla, tipo, filas, ult] = ultC >= ultP ? ["stock_cierres", "conteo" as const, c, ultC] : ["produccion", "produccion" as const, p, ultP];
+      const lote = filas.filter((f) => f.created_at === ult);
+      ok(await sb.from(tabla).delete().eq("negocio_id", negocioId).in("id", lote.map((f) => f.id)), "Deshacer lo anotado");
+      return lote.map((f) => ({ tipo, producto: f.productos?.nombre ?? "producto", cantidad: Number(f.cantidad) }));
     },
     async guardarTranscripcion(waId, texto) {
       ok(await sb.from("wa_mensajes").update({ texto }).eq("negocio_id", negocioId).eq("wa_id", waId), "Guardar transcripción");

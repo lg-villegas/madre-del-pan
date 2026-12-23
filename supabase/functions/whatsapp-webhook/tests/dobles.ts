@@ -259,6 +259,23 @@ export class DbFalsa implements Db {
     this.indicacionesGuardadas.find((x) => x.id === id)!.activo = false;
     return Promise.resolve();
   }
+  stockAnotado: { tipo: "conteo" | "produccion"; fecha: string; producto_id: string; cantidad: number; teorico: number | null; lote: number }[] = [];
+  private lotes = 0;
+  registrarStock(tipo: "conteo" | "produccion", fecha: string, filas: { producto_id: string; cantidad: number; teorico?: number | null }[]) {
+    const lote = ++this.lotes;
+    for (const f of filas) {
+      this.stockAnotado.push({ tipo, fecha, producto_id: f.producto_id, cantidad: f.cantidad, teorico: f.teorico ?? null, lote });
+      this.conteo[f.producto_id] = tipo === "conteo" ? f.cantidad : (this.conteo[f.producto_id] ?? 0) + f.cantidad;
+    }
+    return Promise.resolve(filas.length);
+  }
+  deshacerStockWhatsapp(_desde: string) {
+    const ult = Math.max(0, ...this.stockAnotado.map((x) => x.lote));
+    const lote = this.stockAnotado.filter((x) => x.lote === ult);
+    this.stockAnotado = this.stockAnotado.filter((x) => x.lote !== ult);
+    for (const x of lote) this.conteo[x.producto_id] = x.tipo === "conteo" ? (x.teorico ?? null) : (this.conteo[x.producto_id] ?? 0) - x.cantidad;
+    return Promise.resolve(lote.map((x) => ({ tipo: x.tipo, producto: PRODUCTOS.find((p) => p.id === x.producto_id)?.nombre ?? "producto", cantidad: x.cantidad })));
+  }
   configurarDiasHorneado(id: string, dias: number[] | null) {
     this.horneado[id] = dias;
     return Promise.resolve();

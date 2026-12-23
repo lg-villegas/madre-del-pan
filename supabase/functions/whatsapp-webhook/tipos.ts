@@ -211,6 +211,10 @@ export interface Db {
   quitarIndicacion(id: string): Promise<void>;
   /** Días en que se hace un producto (0 domingo … 6 sábado); null = todos. */
   configurarDiasHorneado(productoId: string, dias: number[] | null): Promise<void>;
+  /** Guarda el conteo (cierre) o la producción del día, igual que la app. Devuelve cuántas filas guardó. */
+  registrarStock(tipo: "conteo" | "produccion", fecha: string, filas: { producto_id: string; cantidad: number; teorico?: number | null }[]): Promise<number>;
+  /** Borra el último registro de conteo o producción hecho por WhatsApp desde esa hora, y dice qué borró. */
+  deshacerStockWhatsapp(desde: string): Promise<{ tipo: "conteo" | "produccion"; producto: string; cantidad: number }[]>;
   /** Guarda el texto de una nota de voz en su mensaje. */
   guardarTranscripcion(waId: string, texto: string): Promise<void>;
   /** Notas de voz transcritas hoy (hora de Chile), para no pasar el límite gratis de Gemini. */

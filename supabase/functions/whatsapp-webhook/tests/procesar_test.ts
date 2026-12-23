@@ -625,3 +625,49 @@ Deno.test("Olga cambia los días en que se hace un pan", async () => {
   assertEquals(db.horneado["p-mul"], [1, 4]);
   assertEquals(resultadoHerramienta(claude, 1).se_hace, "lunes y jueves");
 });
+
+Deno.test("Olga dicta el conteo y la producción por WhatsApp y queda en la app", async () => {
+  const { db, claude, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "registrar_stock", input: { tipo: "conteo", fecha: "", items: [{ producto: "hallulla", cantidad: 40 }, { producto: "jamon", cantidad: 2000 }] } }]),
+      respuesta("end_turn", [{ type: "text", text: "Anotado." }]),
+      respuesta("tool_use", [{ type: "tool_use", id: "t2", name: "registrar_stock", input: { tipo: "produccion", fecha: "", items: [{ producto: "hallullas", cantidad: 60 }] } }]),
+      respuesta("end_turn", [{ type: "text", text: "Sumado." }]),
+    ],
+  });
+  await procesarEvento(deps, texto(OLGA, "conteo: 40 hallullas y 2 kilos de jamón"));
+  assertEquals(db.stockAnotado.map((x) => [x.tipo, x.producto_id, x.cantidad]), [["conteo", "p-hal", 40], ["conteo", "p-jam", 2000]]);
+  assertEquals(resultadoHerramienta(claude, 1).guardado, true);
+  await procesarEvento(deps, texto(OLGA, "salieron 60 hallullas"));
+  assertEquals(db.conteo["p-hal"], 100);
+});
+
+Deno.test("registrar stock no guarda nada si un producto no se entiende", async () => {
+  const { db, claude, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "registrar_stock", input: { tipo: "conteo", fecha: "", items: [{ producto: "hallullas", cantidad: 40 }, { producto: "pan", cantidad: 5 }] } }]),
+      respuesta("end_turn", [{ type: "text", text: "¿Cuál pan?" }]),
+    ],
+  });
+  await procesarEvento(deps, texto(OLGA, "quedaron 40 hallullas y 5 pan"));
+  assertEquals(db.stockAnotado.length, 0);
+  const r = resultadoHerramienta(claude, 1);
+  assertEquals(r.guardado, false);
+  assertEquals(r.dudas[0].dijo, "pan");
+});
+
+Deno.test("Olga deshace el último registro de stock", async () => {
+  const { db, claude, deps } = armar({
+    guion: [
+      respuesta("tool_use", [{ type: "tool_use", id: "t1", name: "registrar_stock", input: { tipo: "produccion", fecha: "", items: [{ producto: "multigrano", cantidad: 30 }] } }]),
+      respuesta("end_turn", [{ type: "text", text: "Sumado." }]),
+      respuesta("tool_use", [{ type: "tool_use", id: "t2", name: "deshacer_stock", input: {} }]),
+      respuesta("end_turn", [{ type: "text", text: "Borrado." }]),
+    ],
+  });
+  await procesarEvento(deps, texto(OLGA, "salieron 30 multigrano"));
+  await procesarEvento(deps, texto(OLGA, "no, eso quedó mal, bórralo"));
+  assertEquals(db.stockAnotado.length, 0);
+  assertEquals(db.conteo["p-mul"], 0);
+  assertEquals(resultadoHerramienta(claude, 3).borrado, true);
+});

@@ -160,6 +160,32 @@ export const HERRAMIENTAS_OLGA: Herramienta[] = [
     strict: true,
   },
   {
+    name: "registrar_stock",
+    description:
+      "Guarda en la app lo que Olga dicta del stock. tipo 'conteo' es lo que quedó al cerrar (o lo que hay ahora contado): reemplaza el stock de ese producto. tipo 'produccion' es lo que salió del horno: se suma a lo que había. Una llamada por tipo, con todos los productos que dijo. Los productos por peso (jamón, quesos) se cuentan en gramos ('2 kilos' = 2000); la producción va en unidades.",
+    input_schema: obj({
+      tipo: { type: "string", enum: ["conteo", "produccion"] },
+      fecha: { type: "string", description: "AAAA-MM-DD si Olga dijo otro día (por ejemplo el cierre de anoche); vacío para hoy" },
+      items: {
+        type: "array",
+        items: obj({ producto: { type: "string", description: "Nombre del producto como lo dijo" }, cantidad: { type: "number" } }),
+      },
+    }),
+    strict: true,
+  },
+  {
+    name: "deshacer_stock",
+    description: "Borra lo último que se anotó de conteo o producción por WhatsApp (en las últimas 12 horas), por si quedó mal. Úsala solo cuando Olga lo pida.",
+    input_schema: obj({}),
+    strict: true,
+  },
+  {
+    name: "ver_stock_hoy",
+    description: "Muestra cuánto debería quedar hoy de cada producto según la app (conteo más producción, menos ventas) y cuánto está reservado en pedidos.",
+    input_schema: obj({}),
+    strict: true,
+  },
+  {
     name: "ver_proveedores",
     description: "Lista los proveedores guardados y si se les puede escribir ahora por WhatsApp (escribieron en las últimas 24 horas).",
     input_schema: obj({}),
@@ -426,6 +452,53 @@ export async function ejecutar(nombre: string, input: Record<string, unknown>, c
       const dias = [...new Set(((input.dias as number[]) ?? []).map((d) => Math.round(Number(d))))].filter((d) => d >= 0 && d <= 6);
       await db.configurarDiasHorneado(r.uno.id, dias.length && dias.length < 7 ? dias : null);
       return j({ guardado: true, producto: r.uno.nombre, se_hace: dias.length && dias.length < 7 ? diasTexto(dias) : "todos los días" });
+    }
+    case "registrar_stock": {
+      const tipo = input.tipo === "produccion" ? "produccion" : "conteo";
+      const hoy = enChile(ahora).fecha;
+      const f = String(input.fecha ?? "").trim();
+      let fecha = hoy;
+      if (f) {
+        const dias = (Date.parse(hoy + "T12:00:00Z") - Date.parse(f + "T12:00:00Z")) / 86400000;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || !(dias >= 0 && dias <= 2)) return j({ error: "Solo se puede anotar para hoy o los dos días anteriores." });
+        fecha = f;
+      }
+      const items = Array.isArray(input.items) ? input.items as { producto?: unknown; cantidad?: unknown }[] : [];
+      if (!items.length) return j({ error: "Faltan los productos y las cantidades." });
+      const productos = await db.productosActivos();
+      const filas: { producto_id: string; cantidad: number; nombre: string; unidad: string }[] = [];
+      const dudas: { dijo: string; problema: string; opciones?: string[] }[] = [];
+      for (const it of items) {
+        const dijo = String(it.producto ?? "").trim();
+        const q = Number(it.cantidad);
+        const r = encontrarProducto(productos, dijo);
+        if (!r.uno) { dudas.push({ dijo, problema: (r.varios ?? []).length ? "hay varios con ese nombre" : "no existe ese producto", opciones: (r.varios ?? []).slice(0, 6).map((p) => p.nombre) }); continue; }
+        if (!Number.isFinite(q) || q < 0 || (tipo === "produccion" && q === 0)) { dudas.push({ dijo, problema: "la cantidad no se entiende" }); continue; }
+        if (filas.some((x) => x.producto_id === r.uno!.id)) { dudas.push({ dijo, problema: "lo dijo dos veces" }); continue; }
+        filas.push({ producto_id: r.uno.id, cantidad: q, nombre: r.uno.nombre, unidad: r.uno.unidad_venta });
+      }
+      if (dudas.length) return j({ guardado: false, nota: "No se guardó nada. Pregúntale a Olga por estos productos y vuelve a llamar con la lista completa.", dudas });
+      const teoricos = tipo === "conteo" && fecha === hoy ? new Map((await db.disponible(hoy)).map((d) => [d.producto_id, d.deberia_haber])) : new Map();
+      const n = await db.registrarStock(tipo, fecha, filas.map((x) => ({ producto_id: x.producto_id, cantidad: x.cantidad, teorico: teoricos.get(x.producto_id) ?? null })));
+      return j({
+        guardado: true,
+        tipo: tipo === "conteo" ? "conteo (reemplaza lo que había)" : "producción (se suma)",
+        fecha: fecha === hoy ? "hoy" : fechaCorta(fecha),
+        productos: n,
+        detalle: filas.map((x) => ({ producto: x.nombre, cantidad: cantidad(x.cantidad, tipo === "produccion" ? "u" : x.unidad), ...(teoricos.get(x.producto_id) != null ? { la_app_esperaba: cantidad(Math.round(teoricos.get(x.producto_id)!), x.unidad) } : {}) })),
+        nota: "Repítele a Olga lo guardado en una lista corta para que lo revise; si algo quedó mal, puede pedir deshacer.",
+      });
+    }
+    case "deshacer_stock": {
+      const borrado = await db.deshacerStockWhatsapp(new Date(ahora.getTime() - 12 * 3600_000).toISOString());
+      if (!borrado.length) return j({ borrado: false, nota: "No hay nada anotado por WhatsApp en las últimas 12 horas." });
+      return j({ borrado: true, tipo: borrado[0].tipo, productos: borrado.map((b) => `${b.producto}: ${b.cantidad}`) });
+    }
+    case "ver_stock_hoy": {
+      const hoy = enChile(ahora).fecha;
+      const xs = (await db.disponible(hoy)).filter((d) => d.deberia_haber != null || d.reservado > 0);
+      if (!xs.length) return j({ productos: [], nota: "Hoy no hay conteo ni producción anotados." });
+      return j({ productos: xs.map((d) => ({ producto: d.nombre, deberia_haber: d.deberia_haber == null ? "sin conteo" : cantidad(Math.round(d.deberia_haber), d.unidad_venta), reservado: d.reservado, libre: d.disponible == null ? null : Math.max(0, Math.floor(d.disponible)) })) });
     }
     case "ver_proveedores": {
       const ps = await db.proveedores();
