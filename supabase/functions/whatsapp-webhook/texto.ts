@@ -3,7 +3,7 @@
 import type { ItemPedido } from "./tipos.ts";
 
 export function normalizar(s: string): string {
-  return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
+  return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
 }
 
 export const clp = (n: number) => "$" + Math.round(n).toLocaleString("es-CL");
