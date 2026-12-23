@@ -208,7 +208,7 @@ h2{font-size:20px;line-height:1.25;margin:0 0 6px;text-wrap:balance}.sub{color:v
 .row.dos .btn{flex:1 1 140px}
 .check{display:flex;align-items:center;gap:10px;min-height:48px;margin:8px 0 0;font-weight:600}.check input{width:24px;height:24px;flex:none;accent-color:var(--c)}
 .check.hide{display:none}
-.item small.nocalza{color:var(--mal);font-weight:600}fieldset.dias{border:0;padding:0;margin:12px 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}fieldset.dias legend{font-weight:600;padding:0;margin-bottom:4px}.resumen.wa{white-space:pre-wrap;margin-top:8px}
+.item small.nocalza{color:var(--mal);font-weight:600}.item b.nocalza{color:var(--mal)}fieldset.dias{border:0;padding:0;margin:12px 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}fieldset.dias legend{font-weight:600;padding:0;margin-bottom:4px}.resumen.wa{white-space:pre-wrap;margin-top:8px}
 .link.peligro{color:var(--mal);display:block;margin:8px 0 0;min-height:48px}
 .linea h3{margin:0;font-size:18px}
 .item button.ir{color:var(--c)}
@@ -1586,8 +1586,10 @@ function detalleInventario(d){
 // Lo que debería haber = último cierre + producción + compras a Stock + traspasos desde Inventario
 // − ventas − mermas, todo lo registrado después del cierre (T3.3–T3.5, T3.8). Cantidades en la unidad de
 // venta del producto: unidades, o gramos si se vende por peso. El cierre del día (T3.6) guarda lo que se
-// contó y lo que la app esperaba; la diferencia es el ajuste del día (T3.7). Sin un cierre no se sabe con
-// qué se partió: se muestra solo lo de hoy y el primer paso es cerrar el día.
+// contó y lo que la app esperaba; la diferencia es el ajuste del día (T3.7). Sin un cierre, si hoy se anotó
+// producción, una compra a Stock o un traspaso, se parte de cero al comienzo del día (lo mismo que hace
+// agente.stock_actual para el asistente de WhatsApp). Lo apartado en pedidos abiertos con retiro hoy se
+// resta para saber lo disponible para vender.
 const STK = { vista:"lista", buscar:"" };
 async function datosStock(){
   const cie = await leerTodo(()=>sb.from("stock_cierres").select("id,fecha,producto_id,cantidad,teorico,created_at").order("fecha",{ascending:false}).order("created_at",{ascending:false}));
@@ -1600,6 +1602,7 @@ async function datosStock(){
     leer("mermas","fecha,producto_id,cantidad,created_at",q=>q.not("producto_id","is",null)),
     leer("compras","fecha,producto_id,cantidad,created_at",q=>q.eq("destino","stock").not("producto_id","is",null)),
     leer("inventario_salidas","fecha,producto_id,cantidad_producto,created_at",q=>q.not("producto_id","is",null)) ]);
+  const apartado=await apartadoHoy();
   const porProd=(fs,campo="cantidad")=>{ const m=new Map(); for(const f of fs){ if(!m.has(f.producto_id)) m.set(f.producto_id,[]); m.get(f.producto_id).push({ ...f, q:Number(f[campo])||0 }); } return m; };
   const M={ pro:porProd(pro.map(f=>({ ...f, cantidad:prodEnVenta(S.productos.find(p=>p.id===f.producto_id),Number(f.cantidad)||0)??0 }))), ven:porProd(ven), mer:porProd(mer), com:porProd(com), tra:porProd(tra,"cantidad_producto") };
   return S.productos.map(p=>{ const c=ult.get(p.id)||null, h=hoy();
@@ -1607,15 +1610,27 @@ async function datosStock(){
     const sum=k=>(M[k].get(p.id)||[]).filter(f=>c ? despuesDe(f,c) : f.fecha===h).reduce((s,f)=>s+f.q,0);
     const mov={ pro:sum("pro"), com:sum("com"), tra:sum("tra"), ven:sum("ven"), mer:sum("mer") };
     const entra=mov.pro+mov.com+mov.tra, sale=mov.ven+mov.mer;
-    return { p, cierre:c, mov, entra, sale, hay:c ? Number(c.cantidad)+entra-sale : null };
+    const hay=c ? Number(c.cantidad)+entra-sale : entra>0 ? entra-sale : null;
+    const ap=apartado.get(p.id)||0;
+    return { p, cierre:c, mov, entra, sale, hay, base:c?"cierre":hay!==null?"dia":null, apartado:ap, disponible:hay===null?null:hay-ap };
   });
 }
+// Lo apartado en pedidos abiertos (por confirmar, confirmados o listos) que se retiran hoy, por producto.
+// Si la tabla de pedidos todavía no está, no se aparta nada.
+async function apartadoHoy(){ const m=new Map(), h=hoy();
+  const { data, error } = await sb.from("pedido_items").select("producto_id,cantidad,pedidos!inner(estado,retiro_at)").not("producto_id","is",null).in("pedidos.estado",["pendiente","confirmado","listo"]).gte("pedidos.retiro_at",new Date(h+"T00:00").toISOString()).lt("pedidos.retiro_at",new Date(h+"T23:59:59.999").toISOString()).limit(2000);
+  if(error) return m;
+  for(const i of data||[]) m.set(i.producto_id,(m.get(i.producto_id)||0)+(Number(i.cantidad)||0));
+  return m; }
 const uniP = p => p.unidad_venta==="g" ? "g" : "unidad";
-const deberiaTxt = d => d.hay===null ? "Sin cierre todavía" : d.hay<0 ? `${cantTxt(0,uniP(d.p))} (se registró más de lo que había)` : cantTxt(redondo3(d.hay),uniP(d.p));
+const deberiaTxt = d => d.hay===null ? "Sin conteo hoy" : d.hay<0 ? `${cantTxt(0,uniP(d.p))} (se registró más de lo que había)` : cantTxt(redondo3(d.hay),uniP(d.p));
 const movTxt = d => { const u=uniP(d.p), m=d.mov, t=[];
   if(m.pro) t.push(`producido ${cantTxt(redondo3(m.pro),u)}`); if(m.com) t.push(`comprado ${cantTxt(redondo3(m.com),u)}`); if(m.tra) t.push(`desde inventario ${cantTxt(redondo3(m.tra),u)}`);
   if(m.ven) t.push(`vendido ${cantTxt(redondo3(m.ven),u)}`); if(m.mer) t.push(`merma ${cantTxt(redondo3(m.mer),u)}`);
   return t.length ? `${d.cierre?"Desde el cierre":"Hoy"}: ${t.join(", ")}` : (d.cierre ? "Sin movimientos desde el cierre" : ""); };
+const dispTxt = d => { if(!d.apartado) return ""; const u=uniP(d.p);
+  if(d.hay===null) return ` · apartado hoy en pedidos ${cantTxt(redondo3(d.apartado),u)}`;
+  return ` · apartado hoy en pedidos ${cantTxt(redondo3(d.apartado),u)}, libres ${cantTxt(redondo3(Math.max(d.disponible,0)),u)}`; };
 async function stock(){
   $("#main").innerHTML=`<div class="card"><h2>Stock</h2><p class="sub">Cargando…</p></div>`;
   if(!enLinea()){ $("#main").innerHTML=`<div class="card"><h2>Stock</h2><p class="sub">Sin señal no se puede calcular el stock. Vuelve a abrir esta sección cuando haya señal.</p></div>`; return; }
@@ -1630,15 +1645,15 @@ function filtroStock(cont){ const filtrar=()=>{ STK.buscar=$("#sb").value; const
     $("#snada").classList.toggle("hide",n>0); };
   $("#sb").oninput=filtrar; filtrar(); }
 function listaStock(datos){
-  const conAlgo=datos.filter(d=>d.cierre || d.entra || d.sale);
-  const fila=d=>`<div class="item" data-n="${esc(norm(d.p.nombre))}"><div>${esc(d.p.nombre)}<small>${esc(movTxt(d))}${d.cierre?` · cierre ${esc(fechaTxt(d.cierre.fecha))}`:""}</small></div><b>${esc(deberiaTxt(d))}</b></div>`;
+  const conAlgo=datos.filter(d=>d.cierre || d.entra || d.sale || d.apartado);
+  const fila=d=>`<div class="item" data-n="${esc(norm(d.p.nombre))}"><div>${esc(d.p.nombre)}<small>${esc(movTxt(d))}${d.cierre?` · cierre ${esc(fechaTxt(d.cierre.fecha))}`:d.base==="dia"?" · sin cierre, cuenta desde hoy":""}${esc(dispTxt(d))}</small></div><b>${esc(deberiaTxt(d))}</b></div>`;
   const grupo=(t,ds)=>ds.length?`<h3 class="grupo">${t}</h3>${ds.map(fila).join("")}`:"";
   // Ajustes del último cierre: lo contado menos lo que la app esperaba (T3.7).
   const fUlt=datos.reduce((m,d)=>d.cierre && d.cierre.fecha>m ? d.cierre.fecha : m,"");
   const ajustes=datos.filter(d=>d.cierre && d.cierre.fecha===fUlt && d.cierre.teorico!=null && Number(d.cierre.cantidad)!==Number(d.cierre.teorico));
   const ajTxt=d=>{ const dif=redondo3(Number(d.cierre.cantidad)-Number(d.cierre.teorico)); return `${dif>0?"sobró":"faltó"} ${cantTxt(Math.abs(dif),uniP(d.p))}`; };
-  $("#main").innerHTML=`<div class="card"><h2>Stock</h2><p class="sub">Lo que debería haber de cada producto: el último cierre, más lo producido y comprado, menos lo vendido y la merma.</p>
-  ${!datos.some(d=>d.cierre)?`<p class="ayuda">Todavía no hay un cierre. Al final del día toca "Cerrar el día" y anota lo que quedó: desde ahí la app calcula lo que debería haber.</p>`:""}
+  $("#main").innerHTML=`<div class="card"><h2>Stock</h2><p class="sub">Lo que debería haber de cada producto: el último cierre, más lo producido y comprado, menos lo vendido y la merma. El asistente de WhatsApp lee esta misma cuenta y le resta lo apartado en pedidos de hoy.</p>
+  ${!datos.some(d=>d.cierre)?`<p class="ayuda">Todavía no hay un cierre, así que se cuenta desde cero cada mañana con la producción del día. Anota la producción apenas sale del horno para que el asistente sepa cuánto hay. Al final del día, "Cerrar el día" guarda lo que quedó y desde ahí la cuenta sigue al día siguiente.</p>`:""}
   <button class="btn" id="bce" type="button">Cerrar el día</button>
   <label for="sb">Buscar producto</label><input id="sb" class="buscar" autocomplete="off" placeholder="Ej: Marraqueta" value="${esc(STK.buscar)}"></div>
   ${ajustes.length?`<div class="card"><h2>Ajustes del cierre ${esc(fechaTxt(fUlt))}</h2><p class="sub">Diferencia entre lo contado y lo que la app esperaba.</p>${ajustes.map(d=>`<div class="item"><div>${esc(d.p.nombre)}<small>Esperaba ${esc(cantTxt(redondo3(Number(d.cierre.teorico)),uniP(d.p)))}, se contó ${esc(cantTxt(Number(d.cierre.cantidad),uniP(d.p)))}</small></div><b>${esc(ajTxt(d))}</b></div>`).join("")}</div>`:""}
@@ -1649,7 +1664,7 @@ function listaStock(datos){
 }
 function cierreStock(datos){
   const orden=[...datos].sort((a,b)=>(b.hay!==null)-(a.hay!==null) || (b.entra+b.sale>0)-(a.entra+a.sale>0) || a.p.nombre.localeCompare(b.p.nombre,"es"));
-  const fila=d=>`<div class="item cierre" data-n="${esc(norm(d.p.nombre))}"><div><label for="c_${d.p.id}">${esc(d.p.nombre)}</label><small>${d.hay===null?"Sin cierre anterior":`Debería haber ${esc(deberiaTxt(d))}`}</small></div><input id="c_${d.p.id}" data-p="${d.p.id}" type="number" inputmode="decimal" min="0" step="any" placeholder="${d.p.unidad_venta==="g"?"gramos":"unidades"}" aria-label="Quedó de ${esc(d.p.nombre)}"></div>`;
+  const fila=d=>`<div class="item cierre" data-n="${esc(norm(d.p.nombre))}"><div><label for="c_${d.p.id}">${esc(d.p.nombre)}</label><small>${d.hay===null?"Sin conteo hoy":`Debería haber ${esc(deberiaTxt(d))}`}</small></div><input id="c_${d.p.id}" data-p="${d.p.id}" type="number" inputmode="decimal" min="0" step="any" placeholder="${d.p.unidad_venta==="g"?"gramos":"unidades"}" aria-label="Quedó de ${esc(d.p.nombre)}"></div>`;
   const grupo=(t,ds)=>ds.length?`<h3 class="grupo">${t}</h3>${ds.map(fila).join("")}`:"";
   $("#main").innerHTML=`<div class="card"><button class="volver" id="scv" type="button">${ICO_VOLVER}<span>Volver al stock</span></button>
   <h2>Cerrar el día</h2><p class="sub">Cuenta lo que quedó de cada producto y anótalo. Lo que dejes vacío no se guarda. Los productos por peso van en gramos.</p>
@@ -2472,12 +2487,12 @@ async function fichaCliente(f){
 }
 
 // ----- Pedidos -----
-const PD = { vista:"lista", lineas:[] };
+const PD = { vista:"lista", lineas:[], dia:null };
 const EST_PED = { pendiente:"Por confirmar", confirmado:"Confirmados", listo:"Listos para retirar" };
 const codPed = id => String(id).slice(0,6).toUpperCase();
 const montoNoCalza = p => p.comprobante_datos?.monto!=null && p.total_estimado!=null && Math.abs(p.comprobante_datos.monto-p.total_estimado)>1;
 function pagoTxt(p){
-  if(p.tipo_pago!=="transferencia") return "Paga al retirar";
+  if(p.tipo_pago!=="transferencia") return p.pago_estado==="verificado" ? `Ya pagó${p.forma_pago?` (${PAGO_TXT[p.forma_pago]||p.forma_pago})`:""}` : "Paga al retirar";
   const m=p.comprobante_datos?.monto;
   return { pendiente:"Transferencia: todavía no paga", rechazado:"Transferencia: no llegó",
     verificado:"Transferencia: pagado",
@@ -2485,10 +2500,11 @@ function pagoTxt(p){
 }
 async function pedidos(){
   if(PD.vista==="nuevo") return nuevoPedido();
+  if(PD.vista==="jamon") return controlJamon();
   $("#main").innerHTML=`<div class="card"><h2>Pedidos</h2><p class="sub">Cargando…</p></div>`;
   if(!enLinea()) return sinSenal("Pedidos");
   const [{ data, error }, rs] = await Promise.all([
-    sb.from("pedidos").select("id,estado,retiro_at,nombre_cliente,total_estimado,notas,origen,created_at,tipo_pago,pago_estado,comprobante_path,comprobante_datos,confirmado_auto,contactos(nombre,telefono),pedido_items(producto_id,descripcion,cantidad,unidad,subtotal)").in("estado",["pendiente","confirmado","listo"]).order("retiro_at",{ ascending:true, nullsFirst:false }).limit(200),
+    sb.from("pedidos").select("id,estado,retiro_at,nombre_cliente,total_estimado,notas,origen,created_at,tipo_pago,pago_estado,forma_pago,comprobante_path,comprobante_datos,confirmado_auto,contactos(nombre,telefono),pedido_items(producto_id,descripcion,cantidad,unidad,subtotal)").in("estado",["pendiente","confirmado","listo"]).order("retiro_at",{ ascending:true, nullsFirst:false }).limit(200),
     gestor()?sb.from("wa_resumenes").select("fecha,hora,texto,enviado,created_at").order("created_at",{ ascending:false }).limit(1):Promise.resolve({ data:[] }) ]);
   if(S.tab!=="pedidos") return;
   if(error) return crmError("Pedidos",error);
@@ -2508,10 +2524,12 @@ async function pedidos(){
   const res=rs?.data?.[0];
   $("#main").innerHTML=`<div class="card"><h2>Pedidos</h2><p class="sub">El asistente toma los pedidos de WhatsApp y confirma solo los que tienen stock. Los que quedan por confirmar son los de productos sin conteo del día. Al marcar uno como entregado, queda registrada la venta.</p>
   <button class="btn sec" id="bnp" type="button">Anotar un pedido del local</button>
+  <button class="btn sec" id="bpj" type="button">Pan de jamón: ventas y retiros</button>
   ${data.some(p=>p.origen==="whatsapp")?`<p class="ayuda">Para avisarle por WhatsApp a un cliente, escríbele al asistente desde tu número, por ejemplo: «el pedido ${codPed(data.find(p=>p.origen==="whatsapp").id)} está listo, avísale».</p>`:""}</div>
   ${res?`<details class="card opc" id="rsm"><summary><span><b>Resumen de las ${String(res.hora).padStart(2,"0")}:00</b><small>${esc(fechaTxt(res.fecha))}${res.enviado?" · enviado por WhatsApp":" · no se pudo mandar por WhatsApp"}</small></span>${ICO.abajo}</summary><div class="resumen wa">${esc(res.texto).replace(/\*([^*\n]+)\*/g,"<b>$1</b>")}</div></details>`:""}
   ${grupos||`<div class="card"><p class="sub">No hay pedidos abiertos.</p></div>`}`;
   $("#bnp").onclick=()=>{ PD.vista="nuevo"; PD.lineas=[]; pedidos(); window.scrollTo(0,0); };
+  $("#bpj").onclick=()=>{ PD.vista="jamon"; PD.dia=hoy(); pedidos(); window.scrollTo(0,0); };
   document.querySelectorAll("#main [data-a]").forEach(b=>b.onclick=()=>accionPedido(b.dataset.a, data.find(p=>p.id===b.dataset.p), b));
 }
 async function accionPedido(a, p, btn){
@@ -2521,12 +2539,21 @@ async function accionPedido(a, p, btn){
     btn.disabled=false;
     if(error||!data?.signedUrl) return toast("No se pudo abrir el comprobante.");
     window.open(data.signedUrl,"_blank","noopener"); return; }
+  if(a==="pago_local"){ const el=document.querySelector(`#p_${p.id} .entrega`);
+    el.innerHTML=`<fieldset class="pagos tres per"><legend>Cómo pagó</legend>${["efectivo","transbank","transferencia"].map(k=>chipHTML("pl_"+p.id,k,PAGO_TXT[k],k==="efectivo")).join("")}</fieldset><button class="btn" type="button">Anotar el pago</button>`;
+    el.classList.remove("hide");
+    el.querySelector(".btn").onclick=async ev=>{ const b=ev.currentTarget; if(b.disabled) return; b.disabled=true;
+      const fp=el.querySelector(`input[name="pl_${p.id}"]:checked`)?.value||"efectivo";
+      const { error } = await sb.from("pedidos").update({ pago_estado:"verificado", forma_pago:fp }).eq("id",p.id);
+      if(error){ b.disabled=false; return toast(`No se pudo guardar: ${motivo(error)}.`); }
+      toast(`Pago de ${quien} anotado. La venta queda registrada cuando retire.`,{ ms:6000 }); pedidos(); };
+    return; }
   if(a==="pago_ok"||a==="pago_no"){ btn.disabled=true;
     const { error } = await sb.from("pedidos").update(a==="pago_ok"?{ pago_estado:"verificado", forma_pago:"transferencia" }:{ pago_estado:"rechazado" }).eq("id",p.id);
     if(error){ btn.disabled=false; return toast(`No se pudo guardar: ${motivo(error)}.`); }
     toast(a==="pago_ok"?`Pago de ${quien} registrado.`:`Anotado: el pago de ${quien} no llegó.`); pedidos(); return; }
   if(a==="entregar"){ const el=document.querySelector(`#p_${p.id} .entrega`);
-    const porDefecto=p.pago_estado==="verificado"?"transferencia":"efectivo";
+    const porDefecto=p.pago_estado==="verificado"?(p.forma_pago||"transferencia"):"efectivo";
     el.innerHTML=`<fieldset class="pagos tres per"><legend>Cómo pagó</legend>${Object.entries(PAGO_TXT).map(([k,t])=>chipHTML("pe_"+p.id,k,t,k===porDefecto)).join("")}</fieldset><button class="btn" type="button">Registrar la venta</button>`;
     el.classList.remove("hide");
     el.querySelector(".btn").onclick=async ev=>{ const b=ev.currentTarget; if(b.disabled) return; b.disabled=true;
@@ -2540,6 +2567,77 @@ async function accionPedido(a, p, btn){
   const { error } = await sb.from("pedidos").update({ estado:a }).eq("id",p.id);
   if(error){ btn.disabled=false; return toast(`No se pudo cambiar: ${motivo(error)}.`); }
   toast({ confirmado:`Pedido de ${quien} confirmado.`, listo:`Pedido de ${quien} listo para retirar.`, rechazado:`Pedido de ${quien} rechazado.`, cancelado:`Pedido de ${quien} cancelado.` }[a]); pedidos();
+}
+// ----- Pan de jamón: ventas y retiros -----
+// Para la temporada de encargos: por día, cuánto se horneó, cuánto se vendió en el local, cuánto retiraron los
+// que encargaron y cuánto falta por retirar; y la lista de quienes tienen que venir a buscar, con «Retiró»
+// (pasa el pedido a ventas, como «Entregado») y «Ya pagó» (pago por adelantado; la venta se registra al retirar).
+// Cuenta solo lo de cada día: lo que sobró de días anteriores sale en Stock.
+const esJamon = p => /pan de jamon/.test(norm(p.nombre));
+const diaDe = m => new Date(m).toLocaleDateString("sv");
+async function controlJamon(){
+  const T="Pan de jamón";
+  $("#main").innerHTML=`<div class="card"><h2>${T}</h2><p class="sub">Cargando…</p></div>`;
+  if(!enLinea()) return sinSenal(T);
+  const prods=S.productos.filter(esJamon).sort((a,b)=>(Number(b.precio_venta)||0)-(Number(a.precio_venta)||0));
+  const volver=`<button class="volver" id="pjv" type="button">${ICO_VOLVER}<span>Volver a pedidos</span></button>`;
+  const enlazarVolver=()=>{ $("#pjv").onclick=()=>{ PD.vista="lista"; pedidos(); window.scrollTo(0,0); }; };
+  if(!prods.length){ $("#main").innerHTML=`<div class="card">${volver}<h2>${T}</h2><p class="sub">No hay productos con «pan de jamón» en el nombre.</p></div>`; return enlazarVolver(); }
+  const d=PD.dia||hoy(), h=hoy(), desde=d.slice(0,8)+"01", ids=prods.map(p=>p.id);
+  const ini=new Date(desde+"T00:00").toISOString();
+  let its, ven, pro;
+  try{ [its, ven, pro] = await Promise.all([
+      leerTodo(()=>sb.from("pedido_items").select("pedido_id,producto_id,cantidad,pedidos!inner(id,estado,retiro_at,nombre_cliente,total_estimado,notas,origen,tipo_pago,pago_estado,forma_pago,comprobante_path,comprobante_datos,contactos(nombre,telefono))").in("producto_id",ids).in("pedidos.estado",["pendiente","confirmado","listo","entregado"]).gte("pedidos.retiro_at",ini).order("pedido_id")),
+      leerTodo(()=>sb.from("ventas").select("fecha,producto_id,cantidad,total,pedido_id").in("producto_id",ids).gte("fecha",desde).order("fecha")),
+      leerTodo(()=>sb.from("produccion").select("fecha,producto_id,cantidad").in("producto_id",ids).gte("fecha",desde).order("fecha")) ]); }
+  catch(e){ if(S.tab==="pedidos"&&PD.vista==="jamon") crmError(T,e); return; }
+  if(S.tab!=="pedidos"||PD.vista!=="jamon") return;
+  const abierto=e=>["pendiente","confirmado","listo"].includes(e);
+  const suma=(fs,f)=>fs.filter(f).reduce((s,x)=>s+(Number(x.cantidad)||0),0);
+  // Pedidos abiertos con pan de jamón, con todos sus productos (para «Retiró»).
+  const ped=new Map(); for(const i of its) if(abierto(i.pedidos.estado)) ped.set(i.pedido_id,i.pedidos);
+  const abiertos=[...ped.values()];
+  if(abiertos.length){ const { data:todo } = await sb.from("pedido_items").select("pedido_id,producto_id,descripcion,cantidad,unidad,subtotal").in("pedido_id",abiertos.map(p=>p.id)).limit(2000);
+    for(const p of abiertos) p.pedido_items=(todo||[]).filter(i=>i.pedido_id===p.id); }
+  if(S.tab!=="pedidos"||PD.vista!=="jamon") return;
+  const fila=p=>{ const enc=suma(its,i=>i.producto_id===p.id&&i.pedidos.retiro_at&&diaDe(i.pedidos.retiro_at)===d&&i.pedidos.estado!=="entregado");
+    const hecho=suma(pro,x=>x.producto_id===p.id&&x.fecha===d), local=suma(ven,x=>x.producto_id===p.id&&x.fecha===d&&!x.pedido_id), ret=suma(ven,x=>x.producto_id===p.id&&x.fecha===d&&x.pedido_id);
+    if(!(enc||hecho||local||ret)) return "";
+    const libres=hecho-local-ret-enc;
+    const fin = hecho ? (libres>=0 ? `Quedan ${numTxt(libres)} libres` : `Faltan ${numTxt(-libres)} para los encargos`) : enc ? `Hornear al menos ${numTxt(enc)}` : "";
+    const t=[]; if(hecho) t.push(`horneado ${numTxt(hecho)}`); if(local) t.push(`vendido en el local ${numTxt(local)}`); if(ret) t.push(`retirado ${numTxt(ret)}`); if(enc) t.push(`por retirar ${numTxt(enc)}`);
+    return `<div class="item"><div>${esc(p.nombre)}<small>${esc(t.join(", "))}</small></div><b${libres<0?' class="nocalza"':""}>${esc(fin)}</b></div>`; };
+  const filas=prods.map(fila).join("");
+  // Totales del mes (por fecha de retiro para los encargos, por fecha de venta para el local).
+  const mesTxt=new Date(desde+"T12:00").toLocaleDateString("es-CL",{ month:"long" });
+  const encMes=suma(its,()=>true), retMes=suma(its,i=>i.pedidos.estado==="entregado"), porMes=encMes-retMes;
+  const localMes=suma(ven,x=>!x.pedido_id), dinMes=ven.reduce((s,x)=>s+(Number(x.total)||0),0);
+  // Quienes tienen que venir a buscar: atrasados primero, después por día y hora.
+  const cant=p=>(p.pedido_items||[]).filter(i=>ids.includes(i.producto_id)).map(i=>`${numTxt(i.cantidad)} ${i.descripcion}`).join(", ");
+  const otros=p=>(p.pedido_items||[]).filter(i=>!ids.includes(i.producto_id)).map(i=>`${i.unidad==="g"?cantTxt(i.cantidad,"g"):numTxt(i.cantidad)} ${i.descripcion}`).join(", ");
+  const quien=p=>p.nombre_cliente||p.contactos?.nombre||telTxt(p.contactos?.telefono)||"Sin nombre";
+  const acc=p=>{ const b=(a,t,cl="")=>`<button type="button" class="${cl}" data-a="${a}" data-p="${p.id}">${t}</button>`, r=[];
+    if(p.estado==="pendiente"){ if(gestor()) r.push(b("confirmado","Confirmar")); } else r.push(b("entregar","Retiró"));
+    if(gestor()&&p.pago_estado!=="verificado") r.push(b("pago_local","Ya pagó","sec"));
+    return r.length?`<div class="acciones">${r.join("")}</div>`:""; };
+  const tarjeta=p=>{ const dia=p.retiro_at?diaDe(p.retiro_at):null, tarde=dia&&dia<h;
+    return `<div class="pedido" id="p_${p.id}"><div class="item"><div><b>${esc(quien(p))}</b><span class="etiqueta">${p.origen==="whatsapp"?"WhatsApp":"App"}</span>${p.estado==="pendiente"?`<span class="etiqueta">Por confirmar</span>`:""}<small class="${tarde?"nocalza":""}">${p.retiro_at?`${tarde?"No ha retirado. Era para ":"Retira "}${esc(cuandoTxt(p.retiro_at))}`:"Sin hora de retiro"} · pedido ${codPed(p.id)}${p.contactos?.telefono?` · ${esc(telTxt(p.contactos.telefono))}`:""}</small><small><b>${esc(cant(p))}</b>${otros(p)?` · además ${esc(otros(p))}`:""}${p.notas?` · ${esc(p.notas)}`:""}</small><small>${esc(pagoTxt(p))}</small></div><b>${p.total_estimado!=null?clp(p.total_estimado):""}</b></div>${acc(p)}<div class="entrega hide"></div></div>`; };
+  const orden=[...abiertos].sort((a,b)=>String(a.retiro_at||"9").localeCompare(String(b.retiro_at||"9")));
+  const delDia=orden.filter(p=>p.retiro_at&&diaDe(p.retiro_at)===d), atras=orden.filter(p=>p.retiro_at&&diaDe(p.retiro_at)<h&&diaDe(p.retiro_at)!==d), resto=orden.filter(p=>!delDia.includes(p)&&!atras.includes(p));
+  const grupo=(t,ps)=>ps.length?`<div class="card"><h2>${t} (${ps.length})</h2>${ps.map(tarjeta).join("")}</div>`:"";
+  const rap=[["Hoy",h],["Mañana",masDias(h,1)],["24 dic",h.slice(0,4)+"-12-24"],["31 dic",h.slice(0,4)+"-12-31"]].filter(([,f],n)=>n<2||f>=h);
+  $("#main").innerHTML=`<div class="card">${volver}<h2>${T}</h2><p class="sub">Lo horneado, lo vendido en el local y los encargos de cada día. Al tocar «Retiró» queda registrada la venta y el asistente de WhatsApp deja de contarlo como apartado.</p>
+  <label for="pjd">Día</label><input id="pjd" type="date" value="${d}">
+  <div class="rapidas">${rap.map(([t,f])=>`<button type="button" data-d="${f}">${t}</button>`).join("")}</div></div>
+  <div class="card"><h2>${esc(fechaTxt(d)).replace(/^hoy$/,"Hoy")}</h2>${filas||`<p class="sub">Ese día no hay pan de jamón horneado, vendido ni encargado.</p>`}<p class="ayuda">Cuenta solo lo de ese día. Lo que sobró de días anteriores sale en Stock.</p></div>
+  <div class="card"><h2>En ${esc(mesTxt)}</h2><div class="kpi"><div><b>${numTxt(encMes)}</b><span>encargados</span></div><div><b>${numTxt(retMes)}</b><span>ya retirados</span></div><div><b>${numTxt(porMes)}</b><span>por retirar</span></div><div><b>${numTxt(localMes)}</b><span>vendidos en el local</span></div></div><p class="sub">Vendido en pan de jamón: <b>${clp(dinMes)}</b> (local y retirados).</p></div>
+  ${grupo("No han retirado",atras)}${grupo(`Retiran ${esc(fechaTxt(d))}`,delDia)}${grupo("Otros días",resto)}
+  ${!abiertos.length?`<div class="card"><p class="sub">No hay encargos de pan de jamón por retirar.</p></div>`:""}`;
+  enlazarVolver();
+  const ir=f=>{ if(!f) return; PD.dia=f; controlJamon(); };
+  $("#pjd").onchange=()=>ir($("#pjd").value);
+  document.querySelectorAll("#main .rapidas [data-d]").forEach(b=>b.onclick=()=>ir(b.dataset.d));
+  document.querySelectorAll("#main [data-a]").forEach(b=>b.onclick=()=>accionPedido(b.dataset.a, abiertos.find(p=>p.id===b.dataset.p), b));
 }
 async function nuevoPedido(){
   const { data:cs } = await sb.from("contactos").select("id,nombre,telefono").eq("tipo","cliente").eq("activo",true).order("nombre").limit(1000);
