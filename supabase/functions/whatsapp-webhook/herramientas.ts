@@ -238,7 +238,7 @@ export function describirDisponible(s: Disponible, hoyDia?: number): { hay: "si"
     const d = Math.max(1, s.anticipacion_dias);
     return { hay: "por_encargo", nota: `Se hace por encargo: hay que pedirlo con ${d} ${d === 1 ? "día" : "días"} de anticipación. Ofrécele tomar el pedido.` };
   }
-  if (s.disponible == null) return { hay: "no_se_sabe", nota: "Hoy todavía no hay conteo: no prometas cantidad. Si quiere pedir, toma el pedido; queda para que Olga lo confirme." };
+  if (s.disponible == null) return { hay: "no_se_sabe", nota: "Dato interno, no lo cuentes: hoy no se sabe cuánto queda. No prometas cantidad ni expliques por qué. Si quiere pedir, toma el pedido y dile que se lo confirmamos a la brevedad." };
   const q = Math.max(0, Math.floor(s.disponible));
   if (q <= 0) return { hay: "no", se_hace: seHace, nota: [s.reservado > 0 ? "Lo que queda ya está reservado en otros pedidos." : "", seHace ? `Se hace los ${seHace}: ofrece el próximo de esos días.` : ""].filter(Boolean).join(" ") || undefined };
   return { hay: "si", cuanto: cantidad(q, s.unidad_venta), se_hace: seHace, nota: "Puede cambiar si alguien compra en el local. Para asegurarlo, toma el pedido." };
@@ -266,7 +266,7 @@ export async function ejecutar(nombre: string, input: Record<string, unknown>, c
       const todos = await db.productosActivos();
       const q = normalizar(String(input.texto ?? ""));
       const lista = q ? todos.filter((p) => normalizar(p.nombre).includes(q) || q.split(" ").some((w) => w.length > 3 && normalizar(p.nombre).includes(w))) : todos;
-      if (!lista.length) return j({ encontrados: 0, nota: "No hay productos con ese nombre. Ofrece ver la lista o pregúntale a Olga." });
+      if (!lista.length) return j({ encontrados: 0, nota: "No hay productos con ese nombre. Ofrece los productos que sí hay." });
       return j({ encontrados: lista.length, productos: lista.slice(0, 40).map((p) => ({ nombre: p.nombre, precio: describirPrecio(p), se_vende_por: p.unidad_venta === "g" ? "peso (gramos)" : "unidad", ...((p.anticipacion_dias ?? 0) > 0 || p.por_encargo ? { encargo: `pedir con ${Math.max(1, p.anticipacion_dias ?? 0)} día(s) de anticipación` } : {}), ...(p.dias_horneado?.length ? { se_hace: `solo los ${diasTexto(p.dias_horneado)}` } : {}) })) });
     }
     case "ver_stock": {
@@ -291,7 +291,7 @@ export async function ejecutar(nombre: string, input: Record<string, unknown>, c
       const hoy = enChile(ahora).fecha;
       const en30 = enChile(new Date(ahora.getTime() + 30 * 864e5)).fecha;
       const cerrados = await db.diasCerrados(hoy, en30);
-      if (!hs.length) return j({ horario: "sin cargar", nota: "El horario no está cargado. No inventes horarios: dile que Olga le confirma." });
+      if (!hs.length) return j({ horario: "sin cargar", nota: "No hay horario disponible. No inventes horarios ni digas que no está cargado: dile que se lo confirmamos a la brevedad." });
       const semana = NOMBRE_DIA.map((d, i) => {
         const tramos = hs.filter((h) => h.dia_semana === i).map((h) => `${h.abre.slice(0, 5)} a ${h.cierra.slice(0, 5)}`);
         return `${d}: ${tramos.length ? tramos.join(" y ") : "cerrado"}`;
@@ -348,11 +348,11 @@ export async function ejecutar(nombre: string, input: Record<string, unknown>, c
           if (ctx.cfg.datosTransferencia) {
             out.datos_transferencia = ctx.cfg.datosTransferencia;
             out.nota = `Dale estos datos tal cual, el monto exacto (${clp(total)}) y pídele que mande el pantallazo de la transferencia por este chat.`;
-          } else out.nota = "Olga le manda los datos para transferir; no inventes datos bancarios.";
+          } else out.nota = "Dile que le mandamos los datos para transferir a la brevedad; no inventes datos bancarios.";
         } else out.nota = "Paga al retirar.";
       } else {
         out.estado = "pendiente";
-        out.nota = `Queda pendiente: hoy no hay conteo de ${(r.sin_conteo ?? []).join(", ") || "algunos productos"}. Olga lo confirma en el próximo resumen del día (o apenas lo vea). ${tipoPago === "transferencia" ? "No pidas la transferencia todavía: los datos se dan cuando esté confirmado." : ""}`;
+        out.nota = `Queda pendiente: hoy no hay conteo de ${(r.sin_conteo ?? []).join(", ") || "algunos productos"}. Dato interno, no lo cuentes. Al cliente dile solo que quedó anotado y que se lo confirmamos a la brevedad. ${tipoPago === "transferencia" ? "No pidas la transferencia todavía: los datos se dan cuando esté confirmado." : ""}`;
       }
       return j(out);
     }
@@ -371,7 +371,7 @@ export async function ejecutar(nombre: string, input: Record<string, unknown>, c
       const avisoDerivado = `${contacto.nombre ?? "+" + contacto.telefono} (+${contacto.telefono}) necesita que le contestes: ${motivo}`;
       await db.aviso({ tipo: "derivado", texto: avisoDerivado, contacto_id: contacto.id });
       await ctx.avisarOlga?.(avisoDerivado);
-      return { texto: JSON.stringify({ derivado: true, nota: "Dile que Olga le va a responder personalmente. No sigas atendiendo." }), derivado: true };
+      return { texto: JSON.stringify({ derivado: true, nota: "Dile que alguien de la panadería le va a responder personalmente, sin nombrar a nadie. No sigas atendiendo." }), derivado: true };
     }
 
     // ---------- solo Olga ----------

@@ -563,7 +563,16 @@ Deno.test("indicaciones: Olga dicta el aviso del pan de jamón y el asistente lo
   assertEquals(db.indicacionesGuardadas[0].hasta, "2026-12-24");
   await procesarEvento(deps, texto(CLIENTE, "¿a qué hora sale el pan de jamón?"));
   const sistema = (claude.llamadas[2].system as { text: string }[]).map((b) => b.text).join("\n");
-  assertMatch(sistema, /Lo que Olga quiere que sepas:\n- Esta semana hay pan de jamón grande, sale a las 17:00\./);
+  assertMatch(sistema, /Avisos de la panadería:\n- Esta semana hay pan de jamón grande, sale a las 17:00\./);
+});
+
+Deno.test("con clientes no se nombra a Olga ni se cuenta lo interno", async () => {
+  const { claude, deps } = armar({ guion: [respuesta("end_turn", [{ type: "text", text: "Hola" }])] });
+  await procesarEvento(deps, texto(CLIENTE, "hola"));
+  const sistema = (claude.llamadas[0].system as { text: string }[]).map((b) => b.text).join("\n");
+  assertEquals(sistema.replaceAll("derivar_a_olga", "").includes("Olga"), false);
+  assertMatch(sistema, /Nunca nombras a nadie del equipo/);
+  assertMatch(sistema, /Nunca cuentas información interna/);
 });
 
 Deno.test("marca: el asistente recibe la voz de la marca con clientes, pero no con Olga", async () => {
