@@ -762,6 +762,7 @@ async function guardarReserva(p, q, tCambiado, f){
   if(!hr){ $("#rhr").focus(); return toast("Falta la hora de retiro."); }
   if(fp && fr<fp){ $("#rfr").focus(); return toast("El día de retiro no puede ser antes de la fecha del pedido."); }
   if(!nom){ $("#rcn").focus(); return toast("Falta el nombre del cliente."); }
+  if(!rut){ $("#rrut").focus(); return toast("Falta el RUT del cliente."); }
   if(!rutOk(rut)){ $("#rrut").focus(); return toast("Revisa el RUT. Ejemplo: 12.345.678-9."); }
   const b=$("#go"); if(b.disabled) return; b.disabled=true;
   const id=nuevoId(), retiro=new Date(`${fr}T${hr}`).toISOString();
@@ -796,7 +797,7 @@ function ventas(){
   <div class="row"><div><label for="rfp">Fecha del pedido</label><input id="rfp" type="date" value="${hoy()}"></div><div><label for="rfr">Día de retiro</label><input id="rfr" type="date" value="${diaRetiro()}"></div></div>
   <label for="rhr">Hora de retiro</label><input id="rhr" type="time">
   <label for="rcn">Nombre del cliente</label><input id="rcn" maxlength="80" autocomplete="off" enterkeyhint="next">
-  <label for="rrut">RUT <span class="opcional">(opcional)</span></label><input id="rrut" maxlength="12" autocomplete="off" placeholder="Ej: 12.345.678-9" enterkeyhint="next">
+  <label for="rrut">RUT del cliente</label><input id="rrut" maxlength="12" autocomplete="off" placeholder="Ej: 12.345.678-9" enterkeyhint="next">
   <label for="rqr">Quién retira <span class="opcional">(si es otra persona)</span></label><input id="rqr" maxlength="80" autocomplete="off" enterkeyhint="done">
   <fieldset class="colores"><legend>Color</legend>${COLORES.map(c=>`<label><input type="radio" name="rcol" value="${c[0]}"><span class="pastilla" style="background:${c[2]}" aria-hidden="true"></span>${c[1]}</label>`).join("")}</fieldset>
   </div></div>
