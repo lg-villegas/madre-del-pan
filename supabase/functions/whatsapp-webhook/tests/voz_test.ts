@@ -29,6 +29,7 @@ Deno.test("Gemini: si responde con error (por ejemplo, límite gratis), falla si
 Deno.test("Gemini: lee el texto en otras formas de respuesta", () => {
   assertEquals(textoDeRespuesta({ outputs: [{ content: [{ text: "uno" }, { text: "dos" }] }] }), "uno dos");
   assertEquals(textoDeRespuesta({ outputs: [{ text: "tres" }] }), "tres");
+  assertEquals(textoDeRespuesta({ steps: [{ content: [{ type: "text", text: "Hola, quiero 10 hallullas" }] }] }), "Hola, quiero 10 hallullas");
   assertEquals(textoDeRespuesta({}), null);
 });
 

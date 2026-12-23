@@ -173,7 +173,11 @@ export async function procesarEvento(deps: Deps, ev: Evento): Promise<string> {
 /** Baja y transcribe la nota de voz. null si no hay transcriptor, se pasó el tope del día o falló. */
 async function transcribir(deps: Deps, ev: Extract<Evento, { tipo: "entrante" }>): Promise<string | null> {
   const { db, cfg } = deps;
-  if (!deps.transcriptor || !ev.audio) return null;
+  if (!deps.transcriptor) {
+    console.warn("Nota de voz sin transcribir: falta GEMINI_API_KEY");
+    return null;
+  }
+  if (!ev.audio) return null;
   if ((await db.audiosHoy()) >= cfg.topeVozDia) {
     console.warn("Tope diario de notas de voz alcanzado");
     return null;
