@@ -231,7 +231,8 @@ Deno.test("si Claude se niega, se deriva a Olga con un mensaje amable", async ()
   const { db, prov, deps } = armar({ guion: [respuesta("refusal", [])] });
   assertEquals(await procesarEvento(deps, texto(CLIENTE, "algo raro")), "derivado (rechazo)");
   assert(db.contactos[0].necesita_olga);
-  assertMatch(prov.enviados[0].texto, /Olga/);
+  assertMatch(prov.enviados[0].texto, /alguien de la panadería/);
+  assertEquals(prov.enviados[0].texto.includes("Olga"), false);
 });
 
 Deno.test("boleta de Olga: se lee, queda pendiente y se guarda al decir sí", async () => {

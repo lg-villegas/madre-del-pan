@@ -72,7 +72,7 @@ export function armarHistorial(hist: MensajeGuardado[], nuevo: string, esOlga: b
   for (const m of hist) {
     const t = m.texto ? (m.clase === "audio" ? `[nota de voz] ${m.texto}` : m.texto) : (m.clase === "imagen" ? "[foto]" : m.clase === "audio" ? "[nota de voz]" : "[mensaje]");
     if (m.direccion === "entrante") push("user", t);
-    else push("assistant", m.direccion === "eco" ? (esOlga ? t : `[Olga escribió a mano] ${t}`) : t);
+    else push("assistant", m.direccion === "eco" ? (esOlga ? t : `[la panadería escribió a mano] ${t}`) : t);
   }
   push("user", nuevo);
   while (msgs.length && msgs[0].role !== "user") msgs.shift();

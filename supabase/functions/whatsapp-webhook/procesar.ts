@@ -163,7 +163,7 @@ export async function procesarEvento(deps: Deps, ev: Evento): Promise<string> {
   if (r.rechazado && d.accion === "cliente") {
     await db.actualizarContacto(c.id, { necesita_olga: true });
     await db.aviso({ tipo: "derivado", texto: `${c.nombre ?? "+" + c.telefono} escribió algo que el agente no pudo contestar.`, contacto_id: c.id });
-    await responderA("Le paso tu mensaje a Olga para que te responda ella.");
+    await responderA("Le paso tu mensaje a alguien de la panadería para que te responda personalmente.");
     return "derivado (rechazo)";
   }
   if (r.texto) await responderA(r.texto);
@@ -221,13 +221,13 @@ async function tratarComprobante(
   const total = ped.total_estimado != null ? clp(ped.total_estimado) : "sin total";
   let estadoTexto: string;
   if (rev.montoOk === false) {
-    await responderA(`Recibí tu comprobante, pero veo ${monto} y tu pedido ${cod} es de ${total}. ¿Me confirmas el monto? Olga lo revisa igual.`);
+    await responderA(`Recibí tu comprobante, pero veo ${monto} y tu pedido ${cod} es de ${total}. ¿Me confirmas el monto? Lo revisamos igual y te avisamos.`);
     estadoTexto = `NO calza: ${monto} y el pedido es ${total}`;
   } else if (rev.titularOk === false) {
-    await responderA(`Recibí tu comprobante del pedido ${cod}. Veo un destinatario distinto al de la panadería; Olga lo revisa y te confirma.`);
+    await responderA(`Recibí tu comprobante del pedido ${cod}. Veo un destinatario distinto al de la panadería; lo revisamos y te confirmamos.`);
     estadoTexto = `monto ${monto}, pero el destinatario no parece la panadería (${datos.destinatario ?? "?"})`;
   } else {
-    await responderA(`¡Gracias! Recibí tu comprobante por ${monto} del pedido ${cod}. Olga lo confirma en el banco y queda listo.`);
+    await responderA(`¡Gracias! Recibí tu comprobante por ${monto} del pedido ${cod}. Lo confirmamos en el banco y queda listo.`);
     estadoTexto = rev.montoOk ? `monto calza (${monto})` : `monto ${monto}, pedido ${total}`;
   }
   await db.aviso({ tipo: "pago", texto: `Comprobante de ${quien} para el pedido ${cod}: ${estadoTexto}. Revísalo en el banco.`, contacto_id: c.id, pedido_id: ped.id });
