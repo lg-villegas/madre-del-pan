@@ -1717,8 +1717,10 @@ function detalleInventario(d){
 // Lo que debería haber = último cierre + producción + compras a Stock + traspasos desde Inventario
 // − ventas − mermas, todo lo registrado después del cierre (T3.3–T3.5, T3.8). Cantidades en la unidad de
 // venta del producto: unidades, o gramos si se vende por peso. El cierre del día (T3.6) guarda lo que se
-// contó y lo que la app esperaba; la diferencia es el ajuste del día (T3.7). Sin un cierre no se sabe con
-// qué se partió: se muestra solo lo de hoy y el primer paso es cerrar el día.
+// contó y lo que la app esperaba; la diferencia es el ajuste del día (T3.7). Sin un cierre, si hoy se anotó
+// producción, una compra a Stock o un traspaso, se parte de cero al comienzo del día (lo mismo que hace
+// agente.stock_actual para el asistente de WhatsApp). Lo apartado en pedidos abiertos con retiro hoy se
+// resta para saber lo disponible para vender.
 const STK = { vista:"lista", buscar:"" };
 async function datosStock(){
   const cie = await leerTodo(()=>sb.from("stock_cierres").select("id,fecha,producto_id,cantidad,teorico,created_at").order("fecha",{ascending:false}).order("created_at",{ascending:false}));
@@ -1731,6 +1733,7 @@ async function datosStock(){
     leer("mermas","fecha,producto_id,cantidad,created_at",q=>q.not("producto_id","is",null)),
     leer("compras","fecha,producto_id,cantidad,created_at",q=>q.eq("destino","stock").not("producto_id","is",null)),
     leer("inventario_salidas","fecha,producto_id,cantidad_producto,created_at",q=>q.not("producto_id","is",null)) ]);
+  const apartado=await apartadoHoy();
   const porProd=(fs,campo="cantidad")=>{ const m=new Map(); for(const f of fs){ if(!m.has(f.producto_id)) m.set(f.producto_id,[]); m.get(f.producto_id).push({ ...f, q:Number(f[campo])||0 }); } return m; };
   const M={ pro:porProd(pro.map(f=>({ ...f, cantidad:prodEnVenta(S.productos.find(p=>p.id===f.producto_id),Number(f.cantidad)||0)??0 }))), ven:porProd(ven), mer:porProd(mer), com:porProd(com), tra:porProd(tra,"cantidad_producto") };
   return S.productos.map(p=>{ const c=ult.get(p.id)||null, h=hoy();
@@ -1738,15 +1741,27 @@ async function datosStock(){
     const sum=k=>(M[k].get(p.id)||[]).filter(f=>c ? despuesDe(f,c) : f.fecha===h).reduce((s,f)=>s+f.q,0);
     const mov={ pro:sum("pro"), com:sum("com"), tra:sum("tra"), ven:sum("ven"), mer:sum("mer") };
     const entra=mov.pro+mov.com+mov.tra, sale=mov.ven+mov.mer;
-    return { p, cierre:c, mov, entra, sale, hay:c ? Number(c.cantidad)+entra-sale : null };
+    const hay=c ? Number(c.cantidad)+entra-sale : entra>0 ? entra-sale : null;
+    const ap=apartado.get(p.id)||0;
+    return { p, cierre:c, mov, entra, sale, hay, base:c?"cierre":hay!==null?"dia":null, apartado:ap, disponible:hay===null?null:hay-ap };
   });
 }
+// Lo apartado en pedidos abiertos (por confirmar, confirmados o listos) que se retiran hoy, por producto.
+// Si la tabla de pedidos todavía no está, no se aparta nada.
+async function apartadoHoy(){ const m=new Map(), h=hoy();
+  const { data, error } = await sb.from("pedido_items").select("producto_id,cantidad,pedidos!inner(estado,retiro_at)").not("producto_id","is",null).in("pedidos.estado",["pendiente","confirmado","listo"]).gte("pedidos.retiro_at",new Date(h+"T00:00").toISOString()).lt("pedidos.retiro_at",new Date(h+"T23:59:59.999").toISOString()).limit(2000);
+  if(error) return m;
+  for(const i of data||[]) m.set(i.producto_id,(m.get(i.producto_id)||0)+(Number(i.cantidad)||0));
+  return m; }
 const uniP = p => p.unidad_venta==="g" ? "g" : "unidad";
-const deberiaTxt = d => d.hay===null ? "Sin cierre todavía" : d.hay<0 ? `${cantTxt(0,uniP(d.p))} (se registró más de lo que había)` : cantTxt(redondo3(d.hay),uniP(d.p));
+const deberiaTxt = d => d.hay===null ? "Sin conteo hoy" : d.hay<0 ? `${cantTxt(0,uniP(d.p))} (se registró más de lo que había)` : cantTxt(redondo3(d.hay),uniP(d.p));
 const movTxt = d => { const u=uniP(d.p), m=d.mov, t=[];
   if(m.pro) t.push(`producido ${cantTxt(redondo3(m.pro),u)}`); if(m.com) t.push(`comprado ${cantTxt(redondo3(m.com),u)}`); if(m.tra) t.push(`desde inventario ${cantTxt(redondo3(m.tra),u)}`);
   if(m.ven) t.push(`vendido ${cantTxt(redondo3(m.ven),u)}`); if(m.mer) t.push(`merma ${cantTxt(redondo3(m.mer),u)}`);
   return t.length ? `${d.cierre?"Desde el cierre":"Hoy"}: ${t.join(", ")}` : (d.cierre ? "Sin movimientos desde el cierre" : ""); };
+const dispTxt = d => { if(!d.apartado) return ""; const u=uniP(d.p);
+  if(d.hay===null) return ` · apartado hoy en pedidos ${cantTxt(redondo3(d.apartado),u)}`;
+  return ` · apartado hoy en pedidos ${cantTxt(redondo3(d.apartado),u)}, libres ${cantTxt(redondo3(Math.max(d.disponible,0)),u)}`; };
 async function stock(){
   $("#main").innerHTML=`<div class="card"><h2>Stock</h2><p class="sub">Cargando…</p></div>`;
   if(!enLinea()){ $("#main").innerHTML=`<div class="card"><h2>Stock</h2><p class="sub">Sin señal no se puede calcular el stock. Vuelve a abrir esta sección cuando haya señal.</p></div>`; return; }
@@ -1761,15 +1776,15 @@ function filtroStock(cont){ const filtrar=()=>{ STK.buscar=$("#sb").value; const
     $("#snada").classList.toggle("hide",n>0); };
   $("#sb").oninput=filtrar; filtrar(); }
 function listaStock(datos){
-  const conAlgo=datos.filter(d=>d.cierre || d.entra || d.sale);
-  const fila=d=>`<div class="item" data-n="${esc(norm(d.p.nombre))}"><div>${esc(d.p.nombre)}<small>${esc(movTxt(d))}${d.cierre?` · cierre ${esc(fechaTxt(d.cierre.fecha))}`:""}</small></div><b>${esc(deberiaTxt(d))}</b></div>`;
+  const conAlgo=datos.filter(d=>d.cierre || d.entra || d.sale || d.apartado);
+  const fila=d=>`<div class="item" data-n="${esc(norm(d.p.nombre))}"><div>${esc(d.p.nombre)}<small>${esc(movTxt(d))}${d.cierre?` · cierre ${esc(fechaTxt(d.cierre.fecha))}`:d.base==="dia"?" · sin cierre, cuenta desde hoy":""}${esc(dispTxt(d))}</small></div><b>${esc(deberiaTxt(d))}</b></div>`;
   const grupo=(t,ds)=>ds.length?`<h3 class="grupo">${t}</h3>${ds.map(fila).join("")}`:"";
   // Ajustes del último cierre: lo contado menos lo que la app esperaba (T3.7).
   const fUlt=datos.reduce((m,d)=>d.cierre && d.cierre.fecha>m ? d.cierre.fecha : m,"");
   const ajustes=datos.filter(d=>d.cierre && d.cierre.fecha===fUlt && d.cierre.teorico!=null && Number(d.cierre.cantidad)!==Number(d.cierre.teorico));
   const ajTxt=d=>{ const dif=redondo3(Number(d.cierre.cantidad)-Number(d.cierre.teorico)); return `${dif>0?"sobró":"faltó"} ${cantTxt(Math.abs(dif),uniP(d.p))}`; };
-  $("#main").innerHTML=`<div class="card"><h2>Stock</h2><p class="sub">Lo que debería haber de cada producto: el último cierre, más lo producido y comprado, menos lo vendido y la merma.</p>
-  ${!datos.some(d=>d.cierre)?`<p class="ayuda">Todavía no hay un cierre. Al final del día toca "Cerrar el día" y anota lo que quedó: desde ahí la app calcula lo que debería haber.</p>`:""}
+  $("#main").innerHTML=`<div class="card"><h2>Stock</h2><p class="sub">Lo que debería haber de cada producto: el último cierre, más lo producido y comprado, menos lo vendido y la merma. El asistente de WhatsApp lee esta misma cuenta y le resta lo apartado en pedidos de hoy.</p>
+  ${!datos.some(d=>d.cierre)?`<p class="ayuda">Todavía no hay un cierre, así que se cuenta desde cero cada mañana con la producción del día. Anota la producción apenas sale del horno para que el asistente sepa cuánto hay. Al final del día, "Cerrar el día" guarda lo que quedó y desde ahí la cuenta sigue al día siguiente.</p>`:""}
   <button class="btn" id="bce" type="button">Cerrar el día</button>
   <label for="sb">Buscar producto</label><input id="sb" class="buscar" autocomplete="off" placeholder="Ej: Marraqueta" value="${esc(STK.buscar)}"></div>
   ${ajustes.length?`<div class="card"><h2>Ajustes del cierre ${esc(fechaTxt(fUlt))}</h2><p class="sub">Diferencia entre lo contado y lo que la app esperaba.</p>${ajustes.map(d=>`<div class="item"><div>${esc(d.p.nombre)}<small>Esperaba ${esc(cantTxt(redondo3(Number(d.cierre.teorico)),uniP(d.p)))}, se contó ${esc(cantTxt(Number(d.cierre.cantidad),uniP(d.p)))}</small></div><b>${esc(ajTxt(d))}</b></div>`).join("")}</div>`:""}
@@ -1780,7 +1795,7 @@ function listaStock(datos){
 }
 function cierreStock(datos){
   const orden=[...datos].sort((a,b)=>(b.hay!==null)-(a.hay!==null) || (b.entra+b.sale>0)-(a.entra+a.sale>0) || a.p.nombre.localeCompare(b.p.nombre,"es"));
-  const fila=d=>`<div class="item cierre" data-n="${esc(norm(d.p.nombre))}"><div><label for="c_${d.p.id}">${esc(d.p.nombre)}</label><small>${d.hay===null?"Sin cierre anterior":`Debería haber ${esc(deberiaTxt(d))}`}</small></div><input id="c_${d.p.id}" data-p="${d.p.id}" type="number" inputmode="decimal" min="0" step="any" placeholder="${d.p.unidad_venta==="g"?"gramos":"unidades"}" aria-label="Quedó de ${esc(d.p.nombre)}"></div>`;
+  const fila=d=>`<div class="item cierre" data-n="${esc(norm(d.p.nombre))}"><div><label for="c_${d.p.id}">${esc(d.p.nombre)}</label><small>${d.hay===null?"Sin conteo hoy":`Debería haber ${esc(deberiaTxt(d))}`}</small></div><input id="c_${d.p.id}" data-p="${d.p.id}" type="number" inputmode="decimal" min="0" step="any" placeholder="${d.p.unidad_venta==="g"?"gramos":"unidades"}" aria-label="Quedó de ${esc(d.p.nombre)}"></div>`;
   const grupo=(t,ds)=>ds.length?`<h3 class="grupo">${t}</h3>${ds.map(fila).join("")}`:"";
   $("#main").innerHTML=`<div class="card"><button class="volver" id="scv" type="button">${ICO_VOLVER}<span>Volver al stock</span></button>
   <h2>Cerrar el día</h2><p class="sub">Cuenta lo que quedó de cada producto y anótalo. Lo que dejes vacío no se guarda. Los productos por peso van en gramos.</p>
