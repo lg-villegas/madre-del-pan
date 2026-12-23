@@ -352,7 +352,7 @@ export async function ejecutar(nombre: string, input: Record<string, unknown>, c
         } else out.nota = "Paga al retirar.";
       } else {
         out.estado = "pendiente";
-        out.nota = `Queda pendiente: hoy no hay conteo de ${(r.sin_conteo ?? []).join(", ") || "algunos productos"}. Olga lo confirma en el resumen de las 10 o de las 12 (o apenas lo vea). ${tipoPago === "transferencia" ? "No pidas la transferencia todavía: los datos se dan cuando esté confirmado." : ""}`;
+        out.nota = `Queda pendiente: hoy no hay conteo de ${(r.sin_conteo ?? []).join(", ") || "algunos productos"}. Olga lo confirma en el próximo resumen del día (o apenas lo vea). ${tipoPago === "transferencia" ? "No pidas la transferencia todavía: los datos se dan cuando esté confirmado." : ""}`;
       }
       return j(out);
     }
