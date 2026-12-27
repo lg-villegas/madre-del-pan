@@ -85,7 +85,7 @@ export function leerAvisoMeta(cuerpo: J): Evento[] {
   return out;
 }
 
-/** Formato de eventos de YCloud. El ejemplo de texto/imagen entrante está SIN VERIFICAR. */
+/** Formato de eventos de YCloud (revisado con su documentación de webhooks, dic 2026). */
 export function leerAvisoYcloud(cuerpo: J): Evento[] {
   if (cuerpo?.type === "whatsapp.inbound_message.received") {
     const m = cuerpo.whatsappInboundMessage ?? {};
@@ -129,7 +129,7 @@ export function crearProveedor(cfg: Config, f: typeof fetch = fetch): Proveedor 
     return {
       nombre: "ycloud",
       async enviarTexto(para, texto) {
-        // SIN VERIFICAR: ruta de envío directo de YCloud.
+        // POST /v2/whatsapp/messages/sendDirectly con X-API-Key (documentación de YCloud, dic 2026).
         const j = await revisar(
           await f(`${base}/whatsapp/messages/sendDirectly`, {
             method: "POST",
@@ -141,7 +141,7 @@ export function crearProveedor(cfg: Config, f: typeof fetch = fetch): Proveedor 
         return j.wamid ?? j.id ?? null;
       },
       async descargarImagen(img) {
-        // SIN VERIFICAR: YCloud entrega un enlace en el aviso.
+        // YCloud entrega un enlace en el aviso; se baja con X-API-Key (vale 30 días).
         if (!img.link) throw new Error("La imagen no trae enlace");
         const r = await f(img.link, { headers: { "X-API-Key": cfg.waToken } });
         if (!r.ok) throw new Error(`Descarga de imagen falló (${r.status})`);

@@ -63,7 +63,9 @@ export function leerConfig(env: (k: string) => string | undefined = (k) => Deno.
   return {
     proveedor,
     negocioId: req("WA_NEGOCIO_ID"),
-    numeroNegocio: soloDigitos(env("WA_NUMERO_NEGOCIO") ?? "56933132627"),
+    // Con YCloud (coexistencia con la app WhatsApp Business) el número es el de la panadería; las llaves de Meta
+    // del número de prueba quedan guardadas para volver atrás cambiando solo WA_PROVEEDOR.
+    numeroNegocio: soloDigitos((proveedor === "ycloud" ? env("WA_YCLOUD_NUMERO") : undefined) ?? env("WA_NUMERO_NEGOCIO") ?? "56933132627"),
     numeroOlga: soloDigitos(req("WA_NUMERO_OLGA")),
     numerosEquipo: lista(env("WA_NUMEROS_EQUIPO")),
     soloNumeros: lista(env("WA_SOLO_NUMEROS")),
@@ -72,7 +74,7 @@ export function leerConfig(env: (k: string) => string | undefined = (k) => Deno.
     webhookToken: req("WA_WEBHOOK_TOKEN"),
     appSecret: env("WA_APP_SECRET") ?? null,
     ycloudSecret: env("WA_YCLOUD_SECRETO_FIRMA") ?? null,
-    waToken: req("WA_TOKEN"),
+    waToken: proveedor === "ycloud" ? (env("WA_YCLOUD_API_KEY") ?? req("WA_TOKEN")) : req("WA_TOKEN"),
     metaPhoneNumberId: env("WA_META_PHONE_NUMBER_ID") ?? null,
     wabaId: env("WA_WABA_ID") ?? null,
     numerosAdmin: lista(env("WA_NUMEROS_ADMIN")),

@@ -101,3 +101,30 @@ Deno.test("Meta: plantilla para escribir fuera de las 24 horas", async () => {
   assertEquals(await p.enviarPlantilla!("56911111111", "resumen_pedidos", "es", ["3"]), "wamid.1");
   assertEquals(llamadas[0].body, { messaging_product: "whatsapp", to: "56911111111", type: "template", template: { name: "resumen_pedidos", language: { code: "es" }, components: [{ type: "body", parameters: [{ type: "text", text: "3" }] }] } });
 });
+
+Deno.test("con YCloud usa su llave y el número de la panadería, sin perder las llaves de Meta", async () => {
+  const { leerConfig } = await import("../config.ts");
+  const env: Record<string, string> = { WA_NEGOCIO_ID: "n", WA_NUMERO_OLGA: "56922164143", WA_WEBHOOK_TOKEN: "w", WA_TOKEN: "meta", WA_NUMERO_NEGOCIO: "15556538988", WA_YCLOUD_API_KEY: "yc", WA_YCLOUD_NUMERO: "+56 9 3313 2627" };
+  const meta = leerConfig((k) => env[k]);
+  assertEquals([meta.proveedor, meta.waToken, meta.numeroNegocio], ["meta", "meta", "15556538988"]);
+  const yc = leerConfig((k) => ({ ...env, WA_PROVEEDOR: "ycloud" })[k]);
+  assertEquals([yc.proveedor, yc.waToken, yc.numeroNegocio], ["ycloud", "yc", "56933132627"]);
+});
+
+Deno.test("YCloud: nota de voz y foto con su enlace, y envío desde el número de la panadería", async () => {
+  const audio = leerAvisoYcloud({ id: "evt3", type: "whatsapp.inbound_message.received", whatsappInboundMessage: { id: "y3", wamid: "wamid.A", from: "+56949341583", to: "+56933132627", type: "audio", audio: { link: "https://api.ycloud.com/v2/media/a", id: "71", mime_type: "audio/ogg" }, sendTime: "2026-12-27T15:00:00.000Z" } });
+  assertEquals(audio[0].tipo === "entrante" && audio[0].clase, "audio");
+  assertEquals(audio[0].tipo === "entrante" && audio[0].audio?.link, "https://api.ycloud.com/v2/media/a");
+  const llamadas: { url: string; init?: RequestInit }[] = [];
+  const f = ((url: string, init?: RequestInit) => {
+    llamadas.push({ url, init });
+    return Promise.resolve(url.includes("sendDirectly") ? new Response(JSON.stringify({ wamid: "wamid.OUT" })) : new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "audio/ogg" } }));
+  }) as typeof fetch;
+  const p = crearProveedor(cfgPrueba({ proveedor: "ycloud", waToken: "yc", numeroNegocio: "56933132627" }), f);
+  assertEquals(await p.enviarTexto("56949341583", "hola"), "wamid.OUT");
+  const cuerpo = JSON.parse(String(llamadas[0].init?.body));
+  assertEquals([cuerpo.from, cuerpo.to, cuerpo.text.body], ["+56933132627", "+56949341583", "hola"]);
+  assertEquals((llamadas[0].init?.headers as Record<string, string>)["X-API-Key"], "yc");
+  const bajado = await p.descargarImagen({ link: "https://api.ycloud.com/v2/media/a", mime: "audio/ogg" });
+  assertEquals([bajado.bytes.length, bajado.mime], [3, "audio/ogg"]);
+});
