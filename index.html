@@ -351,6 +351,8 @@ details.opc summary{color:var(--g)}
 .hoy-aviso{display:flex;align-items:center;gap:12px;margin:0 0 10px;padding:12px 12px 12px 14px;border-radius:14px;background:#fff;border:1px solid var(--b);box-shadow:inset 4px 0 0 var(--oro)}
 .hoy-aviso p{flex:1;margin:0;font-size:16px;text-wrap:pretty}
 .hoy-aviso button{flex:none;min-height:44px;padding:0 14px;border:1.5px solid var(--c);border-radius:999px;background:#fff;color:var(--c);font-size:16px;font-weight:700}
+.hoy-aviso.fuerte{box-shadow:inset 4px 0 0 var(--mal)}
+.hoy-mas{display:block;width:100%;min-height:44px;margin:0 0 12px;border:0;background:none;color:var(--c);font-size:16px;font-weight:700;text-decoration:underline}
 .grupo-tit{margin:18px 2px 10px;font-size:15px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--g)}
 .anotar{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .anotar button{display:flex;align-items:center;gap:12px;min-height:76px;padding:12px 14px;border:1.5px solid var(--b);border-radius:18px;background:#fff;color:var(--tx);font-size:20px;font-weight:700;text-align:left}
@@ -667,7 +669,9 @@ function barra(){
   const b=t=>`<button data-t="${t[0]}" class="${m===t[0]?"on":""}"${m===t[0]?' aria-current="page"':""}>${icono(t[0])}<span>${t[1]}</span></button>`;
   return `<nav class="tabs" aria-label="Secciones">${tabsVisibles().map(b).join("")}</nav>`;
 }
-function irA(t){ if(t==="recetario") Object.assign(RC,{ vista:"recetas", id:null, insumo:null, ed:null }); if(t==="inventario") INV.id=null; if(t==="stock") STK.vista="lista"; S.tab=t; appView(); window.scrollTo(0,0); }
+function irA(t, fecha){ if(t==="recetario") Object.assign(RC,{ vista:"recetas", id:null, insumo:null, ed:null }); if(t==="inventario") INV.id=null; if(t==="stock") STK.vista="lista"; S.tab=t; appView(); window.scrollTo(0,0);
+  // Desde un aviso: la pantalla de anotar abre con el día que falta ya elegido.
+  if(fecha){ const d=$("#d"); if(d){ d.value=fecha; d.closest("details")?.setAttribute("open",""); d.dispatchEvent(new Event("change",{bubbles:true})); } } }
 const DIAS = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 const fechaLarga = (d=new Date()) => `${DIAS[d.getDay()]} ${d.getDate()} de ${d.toLocaleDateString("es-CL",{month:"long"})}`;
 const saludo = () => { const h=new Date().getHours(); return h<12?"Buenos días":h<20?"Buenas tardes":"Buenas noches"; };
@@ -709,12 +713,91 @@ async function datosInicio(){
   $("#dm").textContent=me.error?"—":clp(um);
   const res=(pe.data||[]).filter(x=>x.estado!=="entregado");
   $("#dr").textContent=pe.error?"—":String(res.length);
-  const av=[];
-  if(!pr.error && !up) av.push(["Todavía no está anotada la producción de hoy.","produccion","Anotar"]);
-  if(res.length){ const hs=res.map(x=>new Date(x.retiro_at).toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit",hour12:false})).join(", ");
-    av.push([`${res.length===1?"Falta entregar 1 reserva":`Faltan entregar ${res.length} reservas`} hoy: ${hs}.`,"reservas","Ver"]); }
-  $("#hoy-avisos").innerHTML = av.map(a=>`<div class="hoy-aviso"><p>${esc(a[0])}</p><button data-ir="${a[1]}">${a[2]}</button></div>`).join("");
-  $("#hoy-avisos").querySelectorAll("[data-ir]").forEach(b=>b.onclick=()=>irA(b.dataset.ir));
+  avisosInicio({ up, prodOk:!pr.error, aun });
+}
+// ---------- Avisos de Inicio (esquema dic 2026) ----------
+// Lo que falta anotar o atender, calculado en la app con lo que ya hay en la base. No hay botón "No hubo":
+// un día que falta se sigue pidiendo hasta 30 días atrás y después se apaga solo. Lo que es para el dueño
+// (boletas por foto, reportes, alzas de precio) le llega por Duet, no aquí.
+// Ventas: todos los días. Producción: lunes a sábado, menos los feriados (esos días se vende del stock).
+const AV = { diasAtras:30, horaProd:12, horaProdFuerte:18, horaManana:15, pocasVentas:0.3, diasCompras:7, diasConteo:30, aLaVista:3 };
+const FERIADOS_SIN_PROD = ["12-25","01-01","05-01"];
+const diaDeProduccion = t => { const d=fechaD(t); return d.getDay()!==0 && !FERIADOS_SIN_PROD.includes(t.slice(5)); };
+const AV_ABIERTO = { v:false };
+const diaCorto = t => { const d=fechaD(t); return `${DIAS[d.getDay()]} ${d.getDate()}`; };
+const listaDias = ds => listaNombres(ds.map(diaCorto));
+async function avisosInicio({ up, prodOk, aun }){
+  const h=hoy(), ahora=new Date(), hora=ahora.getHours(), desde=masDias(h,-AV.diasAtras), ref=masDias(desde,-28), man=masDias(h,1);
+  const t0=new Date(h+"T00:00"), t2=new Date(man+"T00:00"), t3=new Date(masDias(h,2)+"T00:00");
+  const lunes=masDias(h,-((fechaD(h).getDay()+6)%7)), semAnt=[masDias(lunes,-7),masDias(lunes,-1)];
+  const q=(x)=>x.then(r=>r,()=>({ error:true }));
+  const [ve,pr,pri,co,fa,pe,me,ins,cn]=await Promise.all([
+    q(sb.from("ventas").select("fecha").gte("fecha",ref).lt("fecha",h).limit(10000)),
+    q(sb.from("produccion").select("fecha").gte("fecha",desde).lt("fecha",h).limit(5000)),
+    q(sb.from("ventas").select("fecha").order("fecha",{ascending:true}).limit(1)),
+    q(sb.from("compras").select("fecha").order("fecha",{ascending:false}).limit(1)),
+    q(sb.from("facturas").select("id",{ count:"exact", head:true }).eq("estado","pendiente")),
+    q(sb.from("pedidos").select("id,estado,retiro_at,nombre_cliente,total_estimado,abonado").lt("retiro_at",t3.toISOString()).in("estado",["pendiente","confirmado","listo"]).limit(300)),
+    q(sb.from("mermas").select("costo_total").gte("fecha",semAnt[0]).lte("fecha",semAnt[1]).limit(2000)),
+    q(sb.from("insumos").select("id",{ count:"exact", head:true }).eq("activo",true).gt("stock_minimo",0)),
+    q(sb.from("inventario_conteos").select("fecha").order("fecha",{ascending:false}).limit(1)) ]);
+  if(!aun()) return;
+  const av=[], add=(p,txt,ir,btn,o={})=>av.push({ p, txt, ir, btn, ...o });
+  // Desde cuándo hay datos: no se piden días de antes de empezar a usar la app.
+  const inicio = pri.data?.[0]?.fecha && pri.data[0].fecha>desde ? pri.data[0].fecha : desde;
+  const dias=[]; for(let t=inicio; t<h; t=masDias(t,1)) dias.push(t);
+  // Reservas
+  const ped=pe.data||[], horaTxt=x=>new Date(x.retiro_at).toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit",hour12:false});
+  const atras=ped.filter(x=>new Date(x.retiro_at)<ahora && new Date(x.retiro_at)<t0);
+  const deHoy=ped.filter(x=>{ const r=new Date(x.retiro_at); return r>=t0 && r<t2; });
+  const manana=ped.filter(x=>{ const r=new Date(x.retiro_at); return r>=t2 && r<t3; });
+  if(!pe.error && atras.length) add(1, atras.length===1
+    ? `La reserva de ${atras[0].nombre_cliente||"un cliente"} era para el ${diaCorto(isoD(new Date(atras[0].retiro_at)))} y no está marcada como entregada.`
+    : `${atras.length} reservas de días pasados no están marcadas como entregadas.`, "reservas","Ver",{ fuerte:true });
+  if(!pe.error && deHoy.length) add(2, `${deHoy.length===1?"Falta entregar 1 reserva":`Faltan entregar ${deHoy.length} reservas`} hoy: ${deHoy.map(horaTxt).join(", ")}.`,"reservas","Ver");
+  // Producción de hoy: recordatorio a las 12 y aviso fuerte desde las 18.
+  if(prodOk && !up && diaDeProduccion(h) && hora>=AV.horaProd)
+    add(hora>=AV.horaProdFuerte?2.5:6, hora>=AV.horaProdFuerte?"Falta anotar la producción de hoy.":"Todavía no está anotada la producción de hoy.","produccion","Anotar",{ fuerte:hora>=AV.horaProdFuerte });
+  // Ventas: días sin ninguna venta, y días con muy pocas comparadas con el mismo día de semanas anteriores.
+  if(!ve.error){ const n=new Map(); for(const x of ve.data||[]) n.set(x.fecha,(n.get(x.fecha)||0)+1);
+    const sin=dias.filter(t=>!n.get(t));
+    if(sin.length) add(3, sin.length===1?`No hay ventas anotadas del ${listaDias(sin)}.`:`Faltan las ventas de ${sin.length} días: ${listaDias(sin)}.`,"ventas","Anotar",{ fecha:sin[0] });
+    const pocas=dias.filter(t=>{ const c=n.get(t)||0; if(!c) return false;
+      const prev=[1,2,3,4].map(k=>n.get(masDias(t,-7*k))||0).filter(v=>v>0); if(prev.length<2) return false;
+      const prom=prev.reduce((a,b)=>a+b,0)/prev.length; return c<prom*AV.pocasVentas; });
+    if(pocas.length){ const t=pocas.at(-1), c=n.get(t), prev=[1,2,3,4].map(k=>n.get(masDias(t,-7*k))||0).filter(v=>v>0), prom=Math.round(prev.reduce((a,b)=>a+b,0)/prev.length);
+      add(8, pocas.length===1?`El ${listaDias([t])} tiene solo ${c} ${c===1?"venta anotada":"ventas anotadas"}; ese día suele tener unas ${prom}.`:`${pocas.length} días tienen muy pocas ventas anotadas: ${listaDias(pocas)}.`,"ventas","Anotar",{ fecha:t }); } }
+  // Reserva con saldo por cobrar hoy, y reservas de mañana desde la tarde.
+  const saldo=deHoy.filter(x=>Number(x.total_estimado)>Number(x.abonado||0));
+  if(saldo.length) add(4, saldo.length===1?`La reserva de las ${horaTxt(saldo[0])} tiene ${clp(saldo[0].total_estimado-(saldo[0].abonado||0))} por cobrar.`:`${saldo.length} reservas de hoy tienen saldo por cobrar.`,"reservas","Ver");
+  if(manana.length && hora>=AV.horaManana) add(5, `Mañana se ${manana.length===1?"retira 1 reserva":`retiran ${manana.length} reservas`}: ${manana.map(horaTxt).join(", ")}.`,"reservas","Ver");
+  // Producción de días anteriores (lunes a sábado, sin feriados).
+  if(!pr.error){ const hay=new Set((pr.data||[]).map(x=>x.fecha)), sin=dias.filter(t=>diaDeProduccion(t) && !hay.has(t));
+    if(sin.length) add(7, sin.length===1?`Falta la producción del ${listaDias(sin)}.`:`Falta la producción de ${sin.length} días: ${listaDias(sin)}.`,"produccion","Anotar",{ fecha:sin[0] }); }
+  // Compras y boletas
+  const ult=co.data?.[0]?.fecha;
+  if(!co.error && ult && ult<=masDias(h,-AV.diasCompras)) add(9, `La última compra anotada es del ${fechaTxt(ult)}. Siempre llega algo en la semana: anótalo aquí.`,"compras","Anotar");
+  if(!fa.error && fa.count>0) add(10, `${fa.count===1?"Hay 1 boleta por foto":`Hay ${fa.count} boletas por foto`} esperando revisión.`,"compras","Revisar");
+  // Ingredientes en su mínimo (solo cuando ya hay mínimos cargados).
+  if(!ins.error && ins.count>0){ try{ const b=(await datosInventario()).filter(d=>d.bajo); if(!aun()) return;
+    if(b.length) add(11, `Queda poco de ${listaNombres(b.map(d=>d.i.nombre))}.`,"inventario","Ver"); }catch{} }
+  // Merma de la semana pasada, de lunes a miércoles.
+  if(!me.error && fechaD(h).getDay()>=1 && fechaD(h).getDay()<=3){ const m=me.data||[], tot=m.reduce((a,x)=>a+(Number(x.costo_total)||0),0);
+    add(12, m.length?`Merma de la semana pasada: ${clp(tot)} en ${m.length} ${m.length===1?"registro":"registros"}.`:"No hay merma anotada la semana pasada. Siempre hay algo: ¿falta anotarla?","mermas","Anotar"); }
+  // Conteo de inventario viejo (solo si ya se empezó a contar).
+  const uc=cn.data?.[0]?.fecha;
+  if(!cn.error && uc && uc<=masDias(h,-AV.diasConteo)) add(13, `El último conteo de inventario fue el ${fechaTxt(uc)}.`,"inventario","Contar");
+  av.sort((a,b)=>a.p-b.p); pintarAvisos(av);
+}
+function pintarAvisos(av){
+  const el=$("#hoy-avisos"); if(!el) return;
+  const ver=AV_ABIERTO.v?av:av.slice(0,AV.aLaVista), resto=av.length-ver.length;
+  el.innerHTML = ver.map((a,i)=>`<div class="hoy-aviso${a.fuerte?" fuerte":""}"><p>${esc(a.txt)}</p><button data-i="${i}">${a.btn}</button></div>`).join("")
+    + (resto>0?`<button class="hoy-mas" id="avmas">Ver todos los avisos (${av.length})</button>`:"")
+    + (AV_ABIERTO.v && av.length>AV.aLaVista?`<button class="hoy-mas" id="avmenos">Ver menos</button>`:"");
+  el.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{ const a=ver[b.dataset.i]; irA(a.ir, a.fecha); });
+  if($("#avmas")) $("#avmas").onclick=()=>{ AV_ABIERTO.v=true; pintarAvisos(av); };
+  if($("#avmenos")) $("#avmenos").onclick=()=>{ AV_ABIERTO.v=false; pintarAvisos(av); };
 }
 // ---------- Menú: todo lo demás, en tres grupos ----------
 function menu(){
