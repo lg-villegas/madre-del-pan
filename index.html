@@ -368,6 +368,39 @@ details.opc summary{color:var(--g)}
 .lista-menu svg{flex:none;width:22px;height:22px;color:#b3a698;transform:rotate(-90deg)}
 .lista-menu .salir b{color:var(--mal)}
 @media (hover:hover){.lista-menu button:hover b{color:var(--c)}}
+
+/* Arreglos 28 dic: teléfono que no tapa el texto, barras visibles, espacio libre bajo la barra */
+.tel-acc{max-width:100%}.tel-acc a{white-space:normal}.tel-acc a.wa{font-size:14px;padding:0 12px}
+.tel-acc a.ll{flex-direction:column;align-items:flex-start;min-height:0;padding:4px 0}.tel-acc a.ll small{font-size:13px;font-weight:500;color:var(--g);text-decoration:none;overflow-wrap:anywhere}
+.bt{background:#eee8e1}
+main{padding-bottom:calc(var(--nav) + 32px)}
+nav.tabs{padding-bottom:env(safe-area-inset-bottom)}
+/* Reservas: cada reserva como tarjeta (hora, cliente y Listo arriba; el pago debajo, a todo el ancho),
+   para que con letra grande nada quede en una columna angosta ni encima de otra cosa */
+.tabla-res{overflow:visible;margin:0}
+.tabla-res table,.tabla-res tbody{display:block;width:100%}
+.tabla-res colgroup,.tabla-res thead{display:none}
+.tabla-res tr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"h c k" "p p p";column-gap:12px;padding:14px 10px;border-bottom:1px solid var(--b)}
+.tabla-res td{display:block;padding:0;border:0;min-width:0}
+.tabla-res td.hora{grid-area:h;min-width:3.6em}
+.tabla-res td:nth-child(2){grid-area:c}
+.tabla-res td.n{grid-area:p;margin-top:10px;padding:8px 12px;border-radius:12px;background:var(--c2);text-align:left}
+.tabla-res td.n small{max-width:none;display:inline}
+.tabla-res td.ok{grid-area:k}
+.tabla-res tr.dia{display:block;padding:18px 0 6px;border-bottom:2px solid var(--b)}.tabla-res tr.dia th{display:block;padding:0;border:0}
+.tabla-res tr.hecho{background:#eef7ef;border-radius:12px}.tabla-res tr.hecho td{background:none}.tabla-res tr.hecho td.n{background:#fff}
+.tabla-res tr.debe{box-shadow:inset 4px 0 0 var(--mal)}.tabla-res tr.debe td:first-child{box-shadow:none}
+.tabla-res td.falta{background:#fdecea}
+/* Inicio con letra grande o pantalla angosta */
+.anotar button{min-width:0;font-size:clamp(17px,5vw,20px)}.anotar button span{min-width:0}
+.fila3 .dato{padding:12px 10px}.fila3 .dato b{font-size:clamp(17px,5.6vw,22px);white-space:nowrap}
+.fila3 .dato span{font-size:14px}
+/* Nada puede ensanchar la página: si algo se sale (un gráfico, una ficha), el teléfono achicaba la vista
+   y la barra de abajo quedaba corrida tapando el final */
+html,body{overflow-x:clip;max-width:100%}
+.tel-acc a.wa{white-space:nowrap}
+.anotar button span{overflow-wrap:normal;hyphens:none}
+@media (max-width:360px){.anotar button{flex-direction:column;align-items:flex-start;gap:8px;min-height:92px}}
 </style>
 </head>
 <body>
@@ -702,10 +735,16 @@ const ICO = {
   mas:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>',
   abajo:'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 };
+// La barra de abajo cambia de alto con el tamaño de letra del teléfono: se mide y el resto de la
+// pantalla deja ese espacio libre (contenido, botón de guardar fijo y avisos).
+let obsBarra=null;
+function medirBarra(){ const n=document.querySelector("nav.tabs"); if(!n) return;
+  const fijar=()=>{ const h=Math.ceil(n.getBoundingClientRect().height); if(h>0) document.documentElement.style.setProperty("--nav",h+"px"); };
+  fijar(); if(window.ResizeObserver){ obsBarra?.disconnect(); obsBarra=new ResizeObserver(fijar); obsBarra.observe(n); } }
 function appView(){
   $("#app").innerHTML = `<header><img class="logo" src="logo-192.png" alt="" width="40" height="40"><div class="who"><b>${esc(S.nombreNeg)}</b></div>${S.tab!=="inicio"&&S.tab!=="menu"&&!TABS.some(t=>t[0]===S.tab)?`<button id="bvolver" class="volver-cab">${ICO.abajo}<span>${["produccion","mermas","compras"].includes(S.tab)?"Inicio":"Menú"}</span></button>`:""}</header>
   <div id="cola"></div><main id="main"></main>${barra()}`;
-  pintarCola();
+  pintarCola(); medirBarra();
   document.querySelectorAll("nav.tabs button[data-t]").forEach(b=>b.onclick=()=>irA(b.dataset.t));
   const bv=$("#bvolver"); if(bv) bv.onclick=()=>irA(tabMarcada());
   ({inicio,menu,ventas,produccion,mermas,compras,resumen,recetario,importar,equipo,equilibrio,categorias,inventario,stock,reservas})[S.tab]();
@@ -1120,7 +1159,7 @@ async function reservas(){
   // Teléfono: tocar WhatsApp abre el chat con el cliente; Llamar marca el número.
   const telHTML=p=>{ const t=p.contactos?.telefono; if(!t) return "<br>";
     const msg=encodeURIComponent(`Hola ${p.nombre_cliente||""}, te escribimos de Madre del Pan por tu reserva.`.replace(/\s+,/,","));
-    return `<div class="tel-acc"><a class="wa" href="https://wa.me/${esc(t)}?text=${msg}" target="_blank" rel="noopener" aria-label="WhatsApp a ${esc(p.nombre_cliente||"")}">${esc(telVer(t))}</a><a class="ll" href="tel:+${esc(t)}">Llamar</a></div>`; };
+    return `<div class="tel-acc"><a class="wa" href="https://wa.me/${esc(t)}?text=${msg}" target="_blank" rel="noopener" aria-label="WhatsApp a ${esc(p.nombre_cliente||"")}, ${esc(telVer(t))}">WhatsApp</a><a class="ll" href="tel:+${esc(t)}">Llamar<small>${esc(telVer(t))}</small></a></div>`; };
   // Lo que falta, en palabras: cuánto abonó y a cuántos panes equivale lo que falta.
   const detFalta=(p,f)=>{ const ab=abonoDe(p), u=p.items.length===1?Number(p.items[0].subtotal)/(Number(p.items[0].cantidad)||1):0, n=p.items.reduce((s,i)=>s+(Number(i.cantidad)||0),0);
     const eq=u>0?f/u:0, eqTxt=eq>0?(Math.abs(eq-Math.round(eq))<0.01?`${numTxt(Math.round(eq))} de ${numTxt(n)} ${n===1?"pan":"panes"} sin pagar`:`≈ ${numTxt(eq,1)} de ${numTxt(n)} ${n===1?"pan":"panes"} sin pagar`):"";
@@ -2163,7 +2202,7 @@ function grupos(a,b){ const n=diasEntre(a,b);
   const g=[]; let t=b; while(t>=a){ const d=fechaD(t), ini0=isoD(new Date(d.getFullYear(),d.getMonth(),1)), ini=ini0<a?a:ini0;
     g.push({ k:ini, desde:ini, hasta:t, txt:d.toLocaleDateString("es-CL",{ month:"long", year:"numeric" }) }); t=masDias(ini,-1); } return g; }
 const dinP = p => p.sinDin && !p.din ? "sin costo" : clp(p.din);
-const barraRS = (pct,cls) => `<span class="bt${cls?" "+cls:""}" aria-hidden="true"><i style="width:${Math.max(pct>0?2:0,Math.min(100,pct)).toFixed(1)}%"></i></span>`;
+const barraRS = (pct,cls) => `<span class="bt${cls?" "+cls:""}" aria-hidden="true"><i style="width:${pct>0?`max(12px,${Math.min(100,pct).toFixed(1)}%)`:"0"}"></i></span>`;
 // ---------- gastos en el Resumen ----------
 // Barras por categoría (lo que más se gastó arriba). Al tocar una, sus productos o conceptos con monto,
 // cuántas compras y la cantidad anotada. Ahorro y Crédito no son gasto del negocio: se muestran aparte.
@@ -2525,7 +2564,7 @@ function sumarPE(filas, modo){
   return { t, prod:[...prod.values()].sort((x,y)=>y.venta-x.venta) }; }
 const fijoMes = () => PE.fijos.reduce((a,f)=>a+(Number(f.monto_mensual)||0),0);
 const fijoDia = () => fijoMes()/peDias();
-const barraPE = pct => `<span class="bt ${pct>=100?"pe-ok":"pe-falta"}" aria-hidden="true"><i style="width:${Math.max(pct>0?2:0,Math.min(100,pct)).toFixed(1)}%"></i></span>`;
+const barraPE = pct => `<span class="bt ${pct>=100?"pe-ok":"pe-falta"}" aria-hidden="true"><i style="width:${pct>0?`max(12px,${Math.min(100,pct).toFixed(1)}%)`:"0"}"></i></span>`;
 const pctPE = (m,need) => need>0 ? Math.round(m/need*100) : 0;
 const difPE = (m,need) => m>=need ? `Sobran ${clp(m-need)}` : `Faltan ${clp(need-m)}`;
 const PE_MESES = { mes:1, trim:3, sem:6, anio:12 };
