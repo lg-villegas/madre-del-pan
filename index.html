@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="icon.svg">
 <title>Madre del Pan</title>
 <style>
-:root{--nav:64px;--c:#7a4a21;--c2:#f6efe6;--ok:#2f7d4f;--mal:#b3261e;--tx:#2a2118;--g:#5a4c3f;--ph:#776a5d;--b:#e4d8c9;--oro:#e8b668}
+:root{--nav:68px;--c:#7a4a21;--c2:#f7f4f0;--ok:#2f7d4f;--mal:#b3261e;--tx:#2a2118;--g:#5a4c3f;--ph:#776a5d;--b:#e4d8c9;--oro:#e8b668}
 *{box-sizing:border-box}
 body{margin:0;font:18px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--tx);background:var(--c2);padding-bottom:env(safe-area-inset-bottom);caret-color:var(--c);accent-color:var(--c)}
 ::selection{background:var(--oro);color:var(--tx)}
@@ -288,6 +288,86 @@ main.ingreso .link{display:block;margin:8px auto 0;min-height:48px}
 .item .unid small,.item .cuesta small{display:block;font-size:16px;font-weight:400;color:var(--g)}
 .item .usar{color:var(--c)}
 .item .unid{flex:none;font-size:24px;line-height:1.25;font-weight:700;font-variant-numeric:tabular-nums}
+
+/* ===== Rediseño dic 2026: base blanca, café solo en lo que se toca, dorado como detalle ===== */
+:root{--b:#ebe4dc;--b2:#dcd3c9;--g:#66574a}
+[hidden]{display:none!important}
+body{background:#fff}
+header{padding:8px 16px;padding-top:calc(8px + env(safe-area-inset-top));gap:10px;border-bottom:1px solid var(--b)}
+header .logo{width:40px;height:40px}
+header b{font-size:18px;color:var(--tx);letter-spacing:-.01em}
+.volver-cab{display:inline-flex;align-items:center;gap:2px;min-height:44px;padding:0 12px 0 6px!important;border:1px solid var(--b)!important;border-radius:999px!important;background:#fff;color:var(--c);font-size:16px;font-weight:600}
+.volver-cab svg{width:20px;height:20px;transform:rotate(90deg)}
+nav.tabs{box-shadow:0 -1px 0 var(--b);border-top:0}
+nav.tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;max-width:140px;border-top:0;font-size:14px;font-weight:600;color:#8a7b6d;position:relative}
+nav.tabs button svg{width:26px;height:26px}
+nav.tabs button.on{background:none;color:var(--c)}
+nav.tabs button.on::before{content:"";position:absolute;top:0;left:50%;width:36px;height:3px;margin-left:-18px;border-radius:0 0 3px 3px;background:var(--oro)}
+main{padding:16px}
+.card{border:1px solid var(--b);border-radius:18px;padding:18px}
+h2{font-size:20px;letter-spacing:-.01em}
+input,select,textarea{border:1.5px solid var(--b2);border-radius:12px}
+input:focus,select:focus,textarea:focus{border-color:var(--c);outline:0;box-shadow:0 0 0 3px rgba(122,74,33,.12)}
+input[type=search],input.buscar{border:1.5px solid var(--b2);background-color:#fff;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2366574a' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5 21 21'/%3E%3C/svg%3E")}
+.ico{background:#fff;border:1.5px solid var(--b2)}
+.rapidas button,.acciones button,.aviso button,.elegido button{border:1.5px solid var(--b);border-radius:12px}
+.pagos span{border:1.5px solid var(--b);border-radius:12px;font-weight:600}
+.pagos input:checked+span{background:#fff;border:2px solid var(--c);color:var(--c)}
+.rapidas button.on{background:#fff}
+.elegido{background:#fff}
+.kpi div{background:#fff;border:1px solid var(--b)}
+.btn{border-radius:14px;min-height:56px}
+.btn.sec{border:1.5px solid var(--c)}
+details.opc summary{color:var(--g)}
+.reserva-box{background:#fff;border-width:2px}
+.reserva-box:has(input:checked){background:#1d3557}
+.pe-ir{border:1.5px solid var(--b)}
+/* Resumen y periodos: fichas en una fila deslizable en vez de una pared de botones */
+.pagos.cuatro,.pagos.per{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;margin-left:-2px;margin-right:-2px;scrollbar-width:none}
+.pagos.cuatro::-webkit-scrollbar,.pagos.per::-webkit-scrollbar{display:none}
+.pagos.cuatro label,.pagos.per label{flex:none}
+.pagos.cuatro,.pagos.per{-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent);padding-right:28px}
+.pagos.cuatro span,.pagos.per span{min-height:44px;padding:0 16px;border-radius:999px;white-space:nowrap;font-size:16px}
+.pagos.cuatro input:checked+span,.pagos.per input:checked+span{background:var(--c);border-color:var(--c);color:#fff}
+.mini-tit{margin:16px 0 6px;font-size:16px;font-weight:600}
+.pe-per+div,.pagos.modo+p.sub{margin-top:10px}
+/* Inicio */
+.hoy-cab{padding:2px 2px 12px}
+.hoy-cab h1{margin:0;font-size:26px;line-height:1.15;letter-spacing:-.02em;color:var(--tx)}
+.hoy-fecha{margin:0 0 2px;font-size:16px;color:var(--g)}.hoy-fecha::first-letter{text-transform:uppercase}
+.tablero{display:grid;gap:10px;margin-bottom:14px}
+.dato{border:1px solid var(--b);border-radius:18px;padding:14px 14px 12px;background:#fff;min-width:0}
+.dato span{display:block;font-size:15px;font-weight:600;color:var(--g)}
+.dato b{display:block;font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums;color:var(--tx);margin-top:2px;overflow-wrap:anywhere}
+.dato b small{font-size:16px;font-weight:600;color:var(--g)}
+.dato.grande{border:0;border-radius:20px;background:var(--c);color:#fff;padding:16px 18px}
+.dato.grande span{color:#f3e2cc}
+.dato.grande b{color:#fff;font-size:36px;letter-spacing:-.02em}
+.dato.grande small{display:block;margin-top:4px;font-size:16px;color:#f3e2cc;text-wrap:pretty}
+.dato.grande{position:relative;overflow:hidden}
+.dato.grande::after{content:"";position:absolute;right:-30px;top:-30px;width:120px;height:120px;border-radius:50%;border:12px solid rgba(232,182,104,.18)}
+.fila3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.fila3 .dato b{font-size:22px}
+.hoy-aviso{display:flex;align-items:center;gap:12px;margin:0 0 10px;padding:12px 12px 12px 14px;border-radius:14px;background:#fff;border:1px solid var(--b);box-shadow:inset 4px 0 0 var(--oro)}
+.hoy-aviso p{flex:1;margin:0;font-size:16px;text-wrap:pretty}
+.hoy-aviso button{flex:none;min-height:44px;padding:0 14px;border:1.5px solid var(--c);border-radius:999px;background:#fff;color:var(--c);font-size:16px;font-weight:700}
+.grupo-tit{margin:18px 2px 10px;font-size:15px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--g)}
+.anotar{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.anotar button{display:flex;align-items:center;gap:12px;min-height:76px;padding:12px 14px;border:1.5px solid var(--b);border-radius:18px;background:#fff;color:var(--tx);font-size:20px;font-weight:700;text-align:left}
+.anotar button svg{flex:none;width:30px;height:30px;color:var(--c)}
+.anotar button:first-child{background:var(--c);border-color:var(--c);color:#fff}
+.anotar button:first-child svg{color:var(--oro)}
+@media (hover:hover){.anotar button:hover{border-color:var(--c)}}
+/* Menú */
+.lista-menu{border:1px solid var(--b);border-radius:18px;overflow:hidden}
+.lista-menu button,.lista-menu .cuenta-fila{display:flex;align-items:center;gap:12px;width:100%;min-height:68px;padding:12px 16px;border:0;border-top:1px solid var(--b);background:#fff;color:var(--tx);text-align:left;font:inherit}
+.lista-menu>:first-child{border-top:0}
+.lista-menu span{flex:1;min-width:0}
+.lista-menu b{display:block;font-size:18px;font-weight:600}
+.lista-menu small{display:block;font-size:15px;color:var(--g)}
+.lista-menu svg{flex:none;width:22px;height:22px;color:#b3a698;transform:rotate(-90deg)}
+.lista-menu .salir b{color:var(--mal)}
+@media (hover:hover){.lista-menu button:hover b{color:var(--c)}}
 </style>
 </head>
 <body>
@@ -299,7 +379,7 @@ main.ingreso .link{display:block;margin:8px auto 0;min-height:48px}
 const SB_URL = "https://xhgzyiqamordqdmuubxg.supabase.co";
 const SB_KEY = "sb_publishable_064rwk7t3OEEQIiqWdgi7Q_hq1walle"; // clave pública: la seguridad la da el acceso por usuario (RLS)
 const sb = supabase.createClient(SB_URL, SB_KEY);
-const S = { user:null, negocio:null, rol:null, productos:[], insumos:[], recetas:[], componentes:[], cats:[], reglas:[], tab:"ventas", nombreNeg:"" };
+const S = { user:null, negocio:null, rol:null, productos:[], insumos:[], recetas:[], componentes:[], cats:[], reglas:[], tab:"inicio", nombreNeg:"" };
 const $ = s => document.querySelector(s);
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const clp = n => "$" + Math.round(Number(n)||0).toLocaleString("es-CL");
@@ -523,32 +603,93 @@ function loginView(){
 }
 
 // ---------- vista principal ----------
-// Barra inferior al alcance del pulgar: solo las pestañas del día a día, cada una a su ancho para que
-// las cinco quepan en un teléfono de 360 px. Lo de vez en cuando va en «Más» (botón del encabezado),
-// donde se pueden ir sumando secciones sin cargar la barra.
-const TABS = [["ventas","Ventas"],["produccion","Producción"],["mermas","Mermas"],["compras","Compras / Gastos"],["resumen","Resumen"]];
-const CORTO = { compras:"Compras" };
-const MAS = [["reservas","Reservas diciembre","Pan de jamón reservado: hora, color, abono y lo que falta"],["recetario","Recetario","Recetas, ingredientes y lo que cuestan"],["stock","Stock","Lo que debería haber de cada producto y el cierre del día"],["inventario","Inventario","Lo que hay de cada ingrediente, conteos y salidas"],["categorias","Categorías de gasto","Editar la lista y ver lo que la app aprendió"],["importar","Importar historial","Subir ventas o producción desde un archivo"],["equipo","Equipo","Invitar o quitar personas"]];
+// Rediseño (dic 2026): la barra de abajo tiene solo lo de todo el día: Inicio, Ventas, Resumen (encargado y
+// dueño) y Menú. Producción, Merma y Gasto se anotan desde los botones grandes de Inicio; el resto vive en
+// Menú, ordenado en tres grupos. Ninguna sección se quitó: solo cambió dónde está.
+const TABS = [["inicio","Inicio"],["ventas","Ventas"],["resumen","Resumen"],["menu","Menú"]];
+const CORTO = {};
+const ANOTAR = [["ventas","Venta","venta"],["produccion","Producción","horno"],["mermas","Merma","merma"],["compras","Gasto","gasto"]];
+const MENU = [
+  ["Anotar",[["produccion","Producción","Lo que se horneó hoy"],["mermas","Merma","Lo que se perdió y por qué"],["compras","Compras y gastos","Boletas, facturas y pagos"]]],
+  ["Revisar",[["reservas","Reservas","Pan de jamón: hora, abono y lo que falta"],["stock","Stock","Lo que debería haber y el cierre del día"],["inventario","Inventario","Ingredientes, conteos y salidas"],["recetario","Recetario","Recetas y lo que cuestan"],["equilibrio","Punto de equilibrio","Si lo vendido cubre los gastos fijos"]]],
+  ["Ajustes",[["categorias","Categorías de gasto","Editar la lista"],["importar","Importar historial","Subir ventas o producción"],["equipo","Equipo","Invitar o quitar personas"]]]];
+const MAS = MENU.flatMap(g=>g[1]);
 function tabsVisibles(){ return TABS.filter(t=>t[0]!=="resumen"||gestor()); }
-function masVisibles(){ return MAS.filter(t=>(!["importar","categorias"].includes(t[0])||gestor())&&(t[0]!=="equipo"||S.rol==="dueno")); }
+function masVisibles(){ return MAS.filter(t=>(!["importar","categorias","equilibrio"].includes(t[0])||gestor())&&(t[0]!=="equipo"||S.rol==="dueno")); }
+// Qué pestaña queda marcada: lo que se anota desde Inicio marca Inicio; lo del Menú marca Menú.
+function tabMarcada(){ const t=S.tab; if(TABS.some(x=>x[0]===t)) return t; if(["produccion","mermas","compras"].includes(t)) return "inicio"; return "menu"; }
+const ICN = {
+  inicio:'<path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/>',
+  ventas:'<path d="M6 4h12l1 4H5zM5 8h14v11a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/><path d="M9.5 12a2.5 2.5 0 0 0 5 0"/>',
+  resumen:'<path d="M5 20V10M12 20V4M19 20v-7"/>',
+  menu:'<path d="M4 7h16M4 12h16M4 17h16"/>',
+  venta:'<path d="M6 4h12l1 4H5zM5 8h14v11a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/><path d="M9.5 12a2.5 2.5 0 0 0 5 0"/>',
+  horno:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 9h16M8 7h.01M11 7h.01"/><rect x="8" y="12" width="8" height="5" rx="1"/>',
+  merma:'<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/>',
+  gasto:'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14.5h2"/>'
+};
+const icono = (k,cl="") => `<svg class="${cl}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICN[k]||""}</svg>`;
 function barra(){
-  const on=t=>S.tab===t[0]||(S.tab==="equilibrio"&&t[0]===PE.modo);
-  const b=t=>`<button data-t="${t[0]}" class="${on(t)?"on":""}"${on(t)?' aria-current="page"':""}>${CORTO[t[0]]||t[1]}</button>`;
+  const m=tabMarcada();
+  const b=t=>`<button data-t="${t[0]}" class="${m===t[0]?"on":""}"${m===t[0]?' aria-current="page"':""}>${icono(t[0])}<span>${t[1]}</span></button>`;
   return `<nav class="tabs" aria-label="Secciones">${tabsVisibles().map(b).join("")}</nav>`;
 }
 function irA(t){ if(t==="recetario") Object.assign(RC,{ vista:"recetas", id:null, insumo:null, ed:null }); if(t==="inventario") INV.id=null; if(t==="stock") STK.vista="lista"; S.tab=t; appView(); window.scrollTo(0,0); }
-function abrirMas(){
-  const cont=document.createElement("div");
-  cont.innerHTML=`<div class="velo"></div><div class="hoja" role="dialog" aria-modal="true" aria-label="Más secciones"><h2>Más</h2>${masVisibles().map(t=>`<button data-t="${t[0]}" class="${S.tab===t[0]?"on":""}"${S.tab===t[0]?' aria-current="page"':""}>${t[1]}<small>${t[2]}</small></button>`).join("")}<button class="salir">Salir de la cuenta</button><button class="cerrar">Cerrar</button></div>`;
-  document.body.appendChild(cont);
-  const quitar=()=>{ cont.remove(); document.removeEventListener("keydown",esc_); };
-  const cerrar=()=>{ quitar(); $("#bmas")?.focus(); };
-  const esc_=e=>{ if(e.key==="Escape") cerrar(); };
-  document.addEventListener("keydown",esc_);
-  cont.querySelector(".velo").onclick=cerrar; cont.querySelector(".cerrar").onclick=cerrar;
-  cont.querySelector(".salir").onclick=()=>{ quitar(); salir(); };
-  cont.querySelectorAll("button[data-t]").forEach(b=>b.onclick=()=>{ quitar(); irA(b.dataset.t); });
-  cont.querySelector("button").focus();
+const DIAS = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
+const fechaLarga = (d=new Date()) => `${DIAS[d.getDay()]} ${d.getDate()} de ${d.toLocaleDateString("es-CL",{month:"long"})}`;
+const saludo = () => { const h=new Date().getHours(); return h<12?"Buenos días":h<20?"Buenas tardes":"Buenas noches"; };
+// ---------- Inicio: lo esencial del día y los cuatro botones para anotar ----------
+function inicio(){
+  $("#main").innerHTML = `<section class="hoy-cab"><p class="hoy-fecha">${esc(fechaLarga())}</p><h1>${saludo()}</h1></section>
+  <section class="tablero" id="tab-hoy" aria-live="polite">
+    <div class="dato grande"><span>Vendido hoy</span><b id="dv">…</b><small id="dvx">&nbsp;</small></div>
+    <div class="fila3"><div class="dato"><span>Producido</span><b id="dp">…</b></div><div class="dato"><span>Merma</span><b id="dm">…</b></div><div class="dato"><span>Reservas</span><b id="dr">…</b></div></div>
+  </section>
+  <div id="hoy-avisos"></div>
+  <h2 class="grupo-tit">Anotar</h2>
+  <div class="anotar">${ANOTAR.map(a=>`<button data-ir="${a[0]}">${icono(a[2])}<span>${a[1]}</span></button>`).join("")}</div>`;
+  document.querySelectorAll("[data-ir]").forEach(b=>b.onclick=()=>irA(b.dataset.ir));
+  datosInicio();
+}
+async function datosInicio(){
+  const vista=++VISTA, aun=()=>S.tab==="inicio"&&vista===VISTA;
+  if(!enLinea()){ ["#dv","#dp","#dm","#dr"].forEach(i=>$(i).textContent="—"); $("#dvx").textContent="Sin señal: los números aparecen cuando vuelva."; return; }
+  const h=hoy(), d7=new Date(); d7.setDate(d7.getDate()-7); const hace7=d7.toLocaleDateString("sv");
+  const ini=new Date(h+"T00:00"), fin=new Date(h+"T23:59:59");
+  const [v,v7,pr,me,pe]=await Promise.all([
+    sb.from("ventas").select("total").eq("fecha",h).limit(2000),
+    sb.from("ventas").select("total,created_at").eq("fecha",hace7).limit(2000),
+    sb.from("produccion").select("cantidad").eq("fecha",h).limit(1000),
+    sb.from("mermas").select("costo_total").eq("fecha",h).limit(1000),
+    sb.from("pedidos").select("id,estado,retiro_at,nombre_cliente").gte("retiro_at",ini.toISOString()).lte("retiro_at",fin.toISOString()).in("estado",["pendiente","confirmado","listo","entregado"]).limit(200)]);
+  if(!aun()) return;
+  const suma=(r,k)=>(r.data||[]).reduce((a,x)=>a+(Number(x[k])||0),0);
+  const ahora=new Date(), hm=ahora.getHours()*60+ahora.getMinutes();
+  const antes=(v7.data||[]).filter(x=>{ const c=new Date(x.created_at); return c.getHours()*60+c.getMinutes()<=hm; }).reduce((a,x)=>a+(Number(x.total)||0),0);
+  const tv=suma(v,"total"), nv=(v.data||[]).length;
+  $("#dv").textContent=v.error?"—":clp(tv);
+  const dif=tv-antes, dia=DIAS[d7.getDay()];
+  $("#dvx").textContent = v.error ? "No se pudo leer." : !nv ? "Todavía no hay ventas anotadas hoy." :
+    `${nv} ${nv===1?"venta":"ventas"}. ${antes>0 ? (Math.abs(dif)<antes*0.05 ? `Igual que el ${dia} pasado a esta hora.` : `${clp(Math.abs(dif))} ${dif>0?"más":"menos"} que el ${dia} pasado a esta hora.`) : ""}`.trim();
+  const up=suma(pr,"cantidad"), um=suma(me,"costo_total");
+  $("#dp").innerHTML=pr.error?"—":`${numTxt(up)}<small> u</small>`;
+  $("#dm").textContent=me.error?"—":clp(um);
+  const res=(pe.data||[]).filter(x=>x.estado!=="entregado");
+  $("#dr").textContent=pe.error?"—":String(res.length);
+  const av=[];
+  if(!pr.error && !up) av.push(["Todavía no está anotada la producción de hoy.","produccion","Anotar"]);
+  if(res.length){ const hs=res.map(x=>new Date(x.retiro_at).toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit",hour12:false})).join(", ");
+    av.push([`${res.length===1?"Falta entregar 1 reserva":`Faltan entregar ${res.length} reservas`} hoy: ${hs}.`,"reservas","Ver"]); }
+  $("#hoy-avisos").innerHTML = av.map(a=>`<div class="hoy-aviso"><p>${esc(a[0])}</p><button data-ir="${a[1]}">${a[2]}</button></div>`).join("");
+  $("#hoy-avisos").querySelectorAll("[data-ir]").forEach(b=>b.onclick=()=>irA(b.dataset.ir));
+}
+// ---------- Menú: todo lo demás, en tres grupos ----------
+function menu(){
+  const vis=new Set(masVisibles().map(t=>t[0]));
+  $("#main").innerHTML = MENU.map(([g,its])=>{ const v=its.filter(t=>vis.has(t[0])); return v.length?`<h2 class="grupo-tit">${g}</h2><div class="lista-menu">${v.map(t=>`<button data-ir="${t[0]}"><span><b>${t[1]}</b><small>${t[2]}</small></span>${ICO.abajo}</button>`).join("")}</div>`:""; }).join("")
+  + `<h2 class="grupo-tit">Cuenta</h2><div class="lista-menu"><div class="cuenta-fila"><span><b>${esc(S.user?.email||"")}</b><small>${esc(ROLES[S.rol]||S.rol||"")}</small></span></div><button id="bsalir" class="salir"><span><b>Salir de la cuenta</b></span></button></div>`;
+  document.querySelectorAll("[data-ir]").forEach(b=>b.onclick=()=>irA(b.dataset.ir));
+  $("#bsalir").onclick=salir;
 }
 // Con teclado en pantalla (táctil), se oculta la barra y el botón de guardar queda justo sobre el teclado.
 if(matchMedia("(pointer: coarse)").matches){
@@ -562,12 +703,12 @@ const ICO = {
   abajo:'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 };
 function appView(){
-  $("#app").innerHTML = `<header><img class="logo" src="logo-192.png" alt="" width="56" height="56"><div class="who"><b>${esc(S.nombreNeg)}</b><small>${esc(S.user.email)} · ${esc(ROLES[S.rol]||S.rol)}</small></div><button id="bmas" aria-haspopup="dialog" class="${MAS.some(t=>t[0]===S.tab)?"on":""}">Más</button></header>
+  $("#app").innerHTML = `<header><img class="logo" src="logo-192.png" alt="" width="40" height="40"><div class="who"><b>${esc(S.nombreNeg)}</b></div>${S.tab!=="inicio"&&S.tab!=="menu"&&!TABS.some(t=>t[0]===S.tab)?`<button id="bvolver" class="volver-cab">${ICO.abajo}<span>${["produccion","mermas","compras"].includes(S.tab)?"Inicio":"Menú"}</span></button>`:""}</header>
   <div id="cola"></div><main id="main"></main>${barra()}`;
   pintarCola();
   document.querySelectorAll("nav.tabs button[data-t]").forEach(b=>b.onclick=()=>irA(b.dataset.t));
-  const bm=$("#bmas"); if(bm) bm.onclick=abrirMas;
-  ({ventas,produccion,mermas,compras,resumen,recetario,importar,equipo,equilibrio,categorias,inventario,stock,reservas})[S.tab]();
+  const bv=$("#bvolver"); if(bv) bv.onclick=()=>irA(tabMarcada());
+  ({inicio,menu,ventas,produccion,mermas,compras,resumen,recetario,importar,equipo,equilibrio,categorias,inventario,stock,reservas})[S.tab]();
 }
 const insOpts = () => `<datalist id="dli">${S.insumos.map(p=>`<option value="${esc(p.nombre)}">`).join("")}</datalist>`;
 function findProd(txt){ const n=norm(txt); return S.productos.find(p=>norm(p.nombre)===n); }
@@ -790,7 +931,7 @@ async function guardarReserva(p, q, tCambiado, f){
 }
 function ventas(){
   const pago=(v,t,on)=>`<label><input type="radio" name="f" value="${v}"${on?" checked":""}><span>${t}</span></label>`;
-  $("#main").innerHTML = `${gestor()?`<button type="button" class="pe-ir" id="bpev">Punto de equilibrio</button>`:""}<form class="card" id="fv" novalidate><h2>Nueva venta</h2>
+  $("#main").innerHTML = `<form class="card" id="fv" novalidate><h2>Nueva venta</h2>
   ${selectorHTML("Todos los productos")}
   <fieldset class="pagos modo hide" id="modo"><legend>Cómo lo pide el cliente</legend><label><input type="radio" name="modo" value="peso" checked><span>Por peso</span></label><label><input type="radio" name="modo" value="monto"><span>Por monto</span></label></fieldset>
   <div id="pormonto" class="hide"><label for="mo">Monto que pagó</label>
@@ -1083,7 +1224,7 @@ function selectorProducto(todos, alElegir, alCambiar){
 // Se registra en unidades. Buscador (la lista se despliega al tocarlo), −/+ y múltiplos rápidos, y antes
 // de guardar: gramos de masa y costo aproximado de materia prima según la receta.
 function produccion(){
-  $("#main").innerHTML = `${gestor()?`<button type="button" class="pe-ir" id="bpe">Punto de equilibrio</button>`:""}<form class="card" id="fpr" novalidate><h2>Producción del día</h2><p class="sub">Lo que se horneó o preparó, en unidades.</p>
+  $("#main").innerHTML = `<form class="card" id="fpr" novalidate><h2>Producción del día</h2><p class="sub">Lo que se horneó o preparó, en unidades.</p>
   ${selectorHTML("Todos los productos que se elaboran")}
   <label for="q" id="ql">Cantidad (unidades)</label>
   <div class="cant"><button type="button" class="ico" id="qm" aria-label="Restar">${ICO.menos}</button><input id="q" type="number" inputmode="numeric" min="0" step="1" placeholder="0" enterkeyhint="done"><button type="button" class="ico" id="qp" aria-label="Sumar">${ICO.mas}</button></div>
@@ -2242,7 +2383,7 @@ async function resumen(){
   const per=PERIODOS.map(([v,t])=>`<label><input type="radio" name="rsper" value="${v}"${RS.per===v?" checked":""}><span>${t}</span></label>`).join("");
   $("#main").innerHTML = `<div class="card"><h2>Resumen</h2>
   <fieldset class="pagos modo cuatro"><legend class="vh">Qué ver</legend>${Object.entries(SECC).map(([k,c])=>`<label><input type="radio" name="rssec" value="${k}"${RS.sec===k?" checked":""}><span>${c.tit}</span></label>`).join("")}</fieldset>
-  <fieldset class="pagos per"><legend>Periodo</legend>${per}</fieldset>
+  <p class="mini-tit">Periodo</p><fieldset class="pagos per"><legend class="vh">Periodo</legend>${per}</fieldset>
   <div class="row" id="rsfe"${RS.per==="otro"?"":" hidden"}><div><label for="rsde">Desde</label><input type="date" id="rsde"></div><div><label for="rsha">Hasta</label><input type="date" id="rsha"></div></div>
   <div id="rsprod"><label for="rsp">Producto</label><select id="rsp"><option value="">Todos los productos</option></select>
   <fieldset class="pagos modo"><legend class="vh">Medir las barras en</legend><label><input type="radio" name="rsm" value="dinero"><span>En dinero</span></label><label><input type="radio" name="rsm" value="cantidad"><span>En cantidad</span></label></fieldset></div>
@@ -2257,6 +2398,7 @@ async function resumen(){
   $("#rsp").onchange=()=>{ RS.prod=$("#rsp").value; pintarRS(); };
   document.querySelectorAll("input[name=rsm]").forEach(x=>x.onchange=()=>{ RS.medida[RS.sec]=x.value; pintarRS(); });
   document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>{ const [a,b2]=rangoRS(); exportar(b.dataset.x,a,b2); });
+  document.querySelectorAll(".pagos.cuatro input:checked,.pagos.per input:checked").forEach(x=>{ const l=x.closest("label"), f=l.parentElement; f.scrollLeft=Math.max(0,l.offsetLeft-f.offsetLeft-12); });
   $("#rsgen").ontoggle=()=>{ if($("#rsgen").open && !$("#k1").innerHTML) generalRS(); };
   pintarRS();
 }
@@ -2398,14 +2540,14 @@ function metaVentasPE(g,ratio){ const r = g.t.venta>0&&g.t.margen>0 ? g.t.margen
   if(g.actual && falta>0){ const cal=diasEntre(masDias(hoy(),1),g.fin); if(cal>0){ quedan=Math.max(1,Math.round(cal*peDias()/30.44)); alDia=falta/quedan; } }
   return { meta, falta, sobra:Math.max(0,g.t.venta-meta), alDia, quedan }; }
 function equilibrio(modo){
-  if(modo) PE.modo=modo; const md=PE.modo, vuelta=md==="produccion"?"Producción":"Ventas";
+  if(modo) PE.modo=modo; const md=PE.modo;
   const per=PE_PER[md].map(([v,t])=>`<label><input type="radio" name="peper" value="${v}"${PE.per[md]===v?" checked":""}><span>${t}</span></label>`).join("");
-  $("#main").innerHTML = `<button type="button" class="link pe-volver" id="pevol">‹ Volver a ${vuelta}</button>
-  <div class="card"><h2>Punto de equilibrio</h2><p class="sub">${md==="produccion"?"Si toda la producción se vende, ¿cubre los gastos fijos?":"¿Lo vendido cubre los gastos fijos?"}</p>
+  $("#main").innerHTML = `<div class="card"><h2>Punto de equilibrio</h2>
+  <fieldset class="pagos modo"><legend class="vh">Calcular con</legend><label><input type="radio" name="pemodo" value="ventas"${md==="ventas"?" checked":""}><span>Lo vendido</span></label><label><input type="radio" name="pemodo" value="produccion"${md==="produccion"?" checked":""}><span>Lo producido</span></label></fieldset><p class="sub">${md==="produccion"?"Si toda la producción se vende, ¿cubre los gastos fijos?":"¿Lo vendido cubre los gastos fijos?"}</p>
   <fieldset class="pagos per pe-per${PE_PER[md].length>3?" seis":""}"><legend class="vh">Periodo</legend>${per}</fieldset>
   <div id="pehero" aria-live="polite"><p class="sub">Cargando…</p></div></div>
   <div id="peout"></div>`;
-  $("#pevol").onclick=()=>irA(md);
+  document.querySelectorAll("input[name=pemodo]").forEach(x=>x.onchange=()=>equilibrio(x.value));
   document.querySelectorAll("input[name=peper]").forEach(x=>x.onchange=()=>{ PE.per[md]=x.value; pintarPE(); });
   pintarPE();
 }
