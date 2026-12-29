@@ -3084,7 +3084,7 @@ async function whatsapp(){
   <label for="inh">Hasta el día <span class="opcional">(opcional)</span></label><input id="inh" type="date" min="${hoy()}">
   <button class="btn sec" id="bin" type="submit">Guardar aviso</button>`:""}</form>`:""}
   ${marca?`<form class="card" id="fmar" novalidate><h2>Cómo habla el asistente</h2><p class="sub">Los valores y el tono de la marca. El asistente los usa en cada respuesta; los precios y productos siempre salen de la app.</p>
-  ${gestor()?`<textarea id="mrt" rows="9" maxlength="3000" placeholder="Ej: Somos una panadería artesanal de masa madre. Hablamos cálido y cercano…">${esc(marca.texto||"")}</textarea>
+  ${gestor()?`<textarea id="mrt" rows="9" maxlength="12000" placeholder="Ej: Somos una panadería artesanal de masa madre. Hablamos cálido y cercano…">${esc(marca.texto||"")}</textarea>
   ${marca.updated_at?`<p class="ayuda">Cambiado el ${esc(fechaTxt(marca.updated_at.slice(0,10)))}.</p>`:""}<button class="btn sec" id="bmr" type="submit">Guardar</button>`:`<p class="ayuda">${esc(marca.texto||"Todavía no está escrito.")}</p>`}</form>`:""}
   ${prods.length?`<form class="card" id="fenc" novalidate><h2>Días de horneado y encargos</h2><p class="sub">Si un pan no se hace hoy y no queda, el asistente ofrece el próximo día en que se hace. Los encargos no se aceptan para antes de los días de anticipación.</p>
   ${encargo.length?encargo.map(p=>`<div class="item"><div>${esc(p.nombre)}<small>${esc(descEnc(p))}</small></div></div>`).join(""):`<p class="ayuda">Todavía no hay productos con días ni encargos.</p>`}
