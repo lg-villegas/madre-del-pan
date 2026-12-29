@@ -1,0 +1,66 @@
+<!doctype html><meta charset="utf-8"><body style="margin:0;background:#888">
+<script src="historia.js"></script>
+<script>
+async function fuentes(){
+  for(const [w,s] of [[400,"normal"],[600,"normal"],[700,"normal"],[400,"italic"],[600,"italic"]]){
+    const f=new FontFace("Lora",`url(lora-latin-${w}-${s}.woff2)`,{weight:String(w),style:s}); await f.load(); document.fonts.add(f); }
+}
+// Producción real del lunes 21 dic 2026 (base). Nombres para clientes y horas: EJEMPLO.
+const datos={ titulo:"Recién horneado", fechaTxt:"Lunes 21 de diciembre",
+  grupos:[
+   { hora:"8:00", nota:"para el desayuno", items:[ {nombre:"Pan francés",precio:300},{nombre:"Hallulla",precio:200},{nombre:"Pan piñita (6 u.)",precio:2000},{nombre:"Pan campesino",precio:1500} ] },
+   { hora:"12:00", nota:"para el almuerzo", items:[ {nombre:"Quesadilla full",precio:2500},{nombre:"Pan de orégano",precio:500},{nombre:"Pan andino",precio:2000} ] },
+   { hora:"18:00", nota:"para la once", items:[ {nombre:"Multigrano",precio:350},{nombre:"Multigrano de molde ½ kg",precio:3500} ] } ],
+  pie:["Pídelo por WhatsApp y te lo guardamos","Cerro Cóndor 200, Quilicura","8:00 a 15:00 · 17:00 a 22:00"] };
+// Variante sin horas (una sola tanda), para días en que no se sabe la hora.
+const datosSinHora={ ...datos, titulo:"Hoy en el horno", grupos:[{ hora:"Hoy", nota:"recién salido", items:datos.grupos.flatMap(g=>g.items) }] };
+
+function boceto(cv){
+  const W=1600,H=1100,c=cv.getContext("2d"); cv.width=W; cv.height=H;
+  c.fillStyle="#fff"; c.fillRect(0,0,W,H);
+  c.fillStyle="#2a2118"; c.font="700 44px Lora"; c.fillText("Concepto: imagen de la producción del día",60,80);
+  c.font="400 26px system-ui, sans-serif"; c.fillStyle="#5a4c3f";
+  c.fillText("Formato historia de WhatsApp 1080 × 1920. Se arma sola con lo que Olga anota en Producción.",60,124);
+  // Teléfono esquemático
+  const px=60,py=170,pw=430,ph=860; c.strokeStyle="#2a2118"; c.lineWidth=4; rr(c,px,py,pw,ph,40); c.stroke();
+  const z=(y,h,t,col)=>{ c.fillStyle=col; c.fillRect(px+20,py+y,pw-40,h); c.fillStyle="#2a2118"; c.font="600 20px system-ui"; c.textAlign="center"; c.fillText(t,px+pw/2,py+y+h/2+7); c.textAlign="left"; };
+  z(20,80,"Zona que tapa WhatsApp","#eee");
+  z(110,70,"Logo + Madre del Pan","#f6efe6");
+  z(190,90,"Título + fecha del día","#efe3d3");
+  z(290,140,"Tanda 8:00 · productos y precio","#fff4df");
+  z(440,120,"Tanda 12:00 · productos","#fff4df");
+  z(570,100,"Tanda 18:00 · productos","#fff4df");
+  z(680,70,"Cómo pedir · dirección · horario","#efe3d3");
+  z(760,80,"Zona que tapa WhatsApp","#eee");
+  // Flujo
+  const fx=560; let fy=210;
+  c.fillStyle="#7a4a21"; c.font="700 32px Lora"; c.fillText("Cómo funcionaría en la app",fx,fy);
+  const pasos=["1. Olga guarda la producción como siempre (Menú → Producción).",
+               "2. Aparece el botón «Imagen para historias».",
+               "3. La app arma la imagen al instante, sin internet extra ni costo.",
+               "4. «Compartir» la abre en WhatsApp para subirla a estados.",
+               "   (o «Descargar» para guardarla en la galería)"];
+  c.font="400 26px system-ui"; c.fillStyle="#2a2118"; pasos.forEach((p,i)=>c.fillText(p,fx,fy+56+i*44));
+  fy+=330; c.fillStyle="#7a4a21"; c.font="700 32px Lora"; c.fillText("Reglas del contenido",fx,fy);
+  const reglas=["• Solo nombres que entiende el cliente (Frances → Pan francés, Dulce → Pan piñita).",
+                "• Sin cantidades: no mostramos cuánto se hizo (información interna).",
+                "• Precio a la derecha, en café; agrupado por hora de salida.",
+                "• Sin hora definida para el producto: va en una sola lista «Hoy».",
+                "• Domingos y feriados (solo stock): no se ofrece la imagen.",
+                "• Tono de la marca: cálido, familiar, sin emojis en precios."];
+  c.font="400 24px system-ui"; c.fillStyle="#2a2118"; reglas.forEach((p,i)=>c.fillText(p,fx,fy+50+i*40));
+  fy+=320; c.fillStyle="#7a4a21"; c.font="700 32px Lora"; c.fillText("Dos estilos para probar",fx,fy);
+  c.font="400 24px system-ui"; c.fillStyle="#2a2118";
+  c.fillText("A · Miga: fondo crema claro, café y dorado (como la app).",fx,fy+50);
+  c.fillText("B · Pizarra: fondo café oscuro con letras doradas (vitrina de noche).",fx,fy+90);
+}
+window.render=async()=>{
+  await fuentes();
+  const out={}, cv=document.createElement("canvas");
+  boceto(cv); out["0-concepto"]=cv.toDataURL("image/png");
+  dibujarHistoria(cv,datos,"miga"); out["1-estilo-miga-con-horas"]=cv.toDataURL("image/png");
+  dibujarHistoria(cv,datos,"pizarra"); out["2-estilo-pizarra-con-horas"]=cv.toDataURL("image/png");
+  dibujarHistoria(cv,datosSinHora,"miga"); out["3-estilo-miga-sin-horas"]=cv.toDataURL("image/png");
+  return out;
+};
+</script>
