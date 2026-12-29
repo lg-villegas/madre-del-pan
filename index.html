@@ -110,7 +110,14 @@ body.escribiendo .fijo{bottom:0}
 .item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--b);font-variant-numeric:tabular-nums}
 .item>div{min-width:0;overflow-wrap:anywhere}
 .item:first-child{border-top:0}
-.item.cierre>div{flex:1}.item.cierre label{margin:0;font-weight:500}.item.cierre input{flex:none;width:7.5rem;margin:0}
+.item.cierre>div:first-child{flex:1}.item.cierre label{margin:0;font-weight:600}
+.item.cierre .conta{display:flex;align-items:center;gap:6px;flex:none}
+.item.cierre .conta input{flex:none;width:4.6rem;margin:0;padding:8px 4px;text-align:center;font-size:22px;font-weight:700}
+.item.cierre .conta button{min-width:48px;min-height:48px;padding:0;border:1.5px solid var(--b);border-radius:12px;background:#fff;color:var(--c);font-size:26px;font-weight:700;line-height:1}
+.item.cierre.cambio{margin:0 -10px;padding-left:10px;padding-right:10px;border-radius:12px;background:#fdf3e1}
+.item.cierre small.cambio{color:var(--c);font-weight:600}
+.hoy-cierre{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin:12px 0 0;padding:14px 16px;border:1.5px solid var(--c);border-radius:14px;background:#fff;color:var(--c);font-size:18px;font-weight:700;text-align:left}
+.hoy-cierre small{display:block;color:var(--g);font-size:16px;font-weight:400}
 .item small.porenviar{color:var(--c);font-weight:600}
 #cola{max-width:640px;margin:0 auto;padding:14px 14px 0}#cola:empty{display:none}
 .aviso{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 14px;border:1px solid var(--b);border-radius:14px;background:#fff;font-size:16px}
@@ -669,7 +676,7 @@ function barra(){
   const b=t=>`<button data-t="${t[0]}" class="${m===t[0]?"on":""}"${m===t[0]?' aria-current="page"':""}>${icono(t[0])}<span>${t[1]}</span></button>`;
   return `<nav class="tabs" aria-label="Secciones">${tabsVisibles().map(b).join("")}</nav>`;
 }
-function irA(t, fecha){ if(t==="recetario") Object.assign(RC,{ vista:"recetas", id:null, insumo:null, ed:null }); if(t==="inventario") INV.id=null; if(t==="stock") STK.vista="lista"; S.tab=t; appView(); window.scrollTo(0,0);
+function irA(t, fecha){ if(t==="recetario") Object.assign(RC,{ vista:"recetas", id:null, insumo:null, ed:null }); if(t==="inventario") INV.id=null; if(t==="cierre"){ t="stock"; STK.vista="cierre"; STK.buscar=""; } else if(t==="stock") STK.vista="lista"; S.tab=t; appView(); window.scrollTo(0,0);
   // Desde un aviso: la pantalla de anotar abre con el día que falta ya elegido.
   if(fecha){ const d=$("#d"); if(d){ d.value=fecha; d.closest("details")?.setAttribute("open",""); d.dispatchEvent(new Event("change",{bubbles:true})); } } }
 const DIAS = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
@@ -684,7 +691,8 @@ function inicio(){
   </section>
   <div id="hoy-avisos"></div>
   <h2 class="grupo-tit">Anotar</h2>
-  <div class="anotar">${ANOTAR.map(a=>`<button data-ir="${a[0]}">${icono(a[2])}<span>${a[1]}</span></button>`).join("")}</div>`;
+  <div class="anotar">${ANOTAR.map(a=>`<button data-ir="${a[0]}">${icono(a[2])}<span>${a[1]}</span></button>`).join("")}</div>
+  <button class="hoy-cierre" data-ir="cierre"><span>Cerrar el día<small>Contar lo que quedó en la vitrina</small></span></button>`;
   document.querySelectorAll("[data-ir]").forEach(b=>b.onclick=()=>irA(b.dataset.ir));
   datosInicio();
 }
@@ -720,7 +728,8 @@ async function datosInicio(){
 // un día que falta se sigue pidiendo hasta 30 días atrás y después se apaga solo. Lo que es para el dueño
 // (boletas por foto, reportes, alzas de precio) le llega por Duet, no aquí.
 // Ventas: todos los días. Producción: lunes a sábado, menos los feriados (esos días se vende del stock).
-const AV = { diasAtras:30, horaProd:12, horaProdFuerte:18, horaManana:15, pocasVentas:0.3, diasCompras:7, diasConteo:30, aLaVista:3 };
+// avisoCierre: apagado hasta que Olga empiece a cerrar el día; horaCierre: desde qué hora se pide.
+const AV = { diasAtras:30, horaProd:12, horaProdFuerte:18, horaManana:15, pocasVentas:0.3, diasCompras:7, diasConteo:30, aLaVista:3, avisoCierre:false, horaCierre:21 };
 const FERIADOS_SIN_PROD = ["12-25","01-01","05-01"];
 const diaDeProduccion = t => { const d=fechaD(t); return d.getDay()!==0 && !FERIADOS_SIN_PROD.includes(t.slice(5)); };
 const AV_ABIERTO = { v:false };
@@ -731,7 +740,7 @@ async function avisosInicio({ up, prodOk, aun }){
   const t0=new Date(h+"T00:00"), t2=new Date(man+"T00:00"), t3=new Date(masDias(h,2)+"T00:00");
   const lunes=masDias(h,-((fechaD(h).getDay()+6)%7)), semAnt=[masDias(lunes,-7),masDias(lunes,-1)];
   const q=(x)=>x.then(r=>r,()=>({ error:true }));
-  const [ve,pr,pri,co,fa,pe,me,ins,cn]=await Promise.all([
+  const [ve,pr,pri,co,fa,pe,me,ins,cn,ci]=await Promise.all([
     q(sb.from("ventas").select("fecha").gte("fecha",ref).lt("fecha",h).limit(10000)),
     q(sb.from("produccion").select("fecha").gte("fecha",desde).lt("fecha",h).limit(5000)),
     q(sb.from("ventas").select("fecha").order("fecha",{ascending:true}).limit(1)),
@@ -740,7 +749,8 @@ async function avisosInicio({ up, prodOk, aun }){
     q(sb.from("pedidos").select("id,estado,retiro_at,nombre_cliente,total_estimado,abonado").lt("retiro_at",t3.toISOString()).in("estado",["pendiente","confirmado","listo"]).limit(300)),
     q(sb.from("mermas").select("costo_total").gte("fecha",semAnt[0]).lte("fecha",semAnt[1]).limit(2000)),
     q(sb.from("insumos").select("id",{ count:"exact", head:true }).eq("activo",true).gt("stock_minimo",0)),
-    q(sb.from("inventario_conteos").select("fecha").order("fecha",{ascending:false}).limit(1)) ]);
+    q(sb.from("inventario_conteos").select("fecha").order("fecha",{ascending:false}).limit(1)),
+    AV.avisoCierre ? q(sb.from("stock_cierres").select("id",{ count:"exact", head:true }).eq("fecha",h)) : Promise.resolve({ count:1 }) ]);
   if(!aun()) return;
   const av=[], add=(p,txt,ir,btn,o={})=>av.push({ p, txt, ir, btn, ...o });
   // Desde cuándo hay datos: no se piden días de antes de empezar a usar la app.
@@ -767,6 +777,8 @@ async function avisosInicio({ up, prodOk, aun }){
       const prom=prev.reduce((a,b)=>a+b,0)/prev.length; return c<prom*AV.pocasVentas; });
     if(pocas.length){ const t=pocas.at(-1), c=n.get(t), prev=[1,2,3,4].map(k=>n.get(masDias(t,-7*k))||0).filter(v=>v>0), prom=Math.round(prev.reduce((a,b)=>a+b,0)/prev.length);
       add(8, pocas.length===1?`El ${listaDias([t])} tiene solo ${c} ${c===1?"venta anotada":"ventas anotadas"}; ese día suele tener unas ${prom}.`:`${pocas.length} días tienen muy pocas ventas anotadas: ${listaDias(pocas)}.`,"ventas","Anotar",{ fecha:t }); } }
+  // Cierre del día: desde la hora de cierre, si hoy no se ha guardado ninguno (todos los días, también domingo).
+  if(AV.avisoCierre && !ci.error && !ci.count && hora>=AV.horaCierre) add(2.6,"Falta cerrar el día: cuenta lo que quedó en la vitrina.","cierre","Cerrar",{ fuerte:true });
   // Reserva con saldo por cobrar hoy, y reservas de mañana desde la tarde.
   const saldo=deHoy.filter(x=>Number(x.total_estimado)>Number(x.abonado||0));
   if(saldo.length) add(4, saldo.length===1?`La reserva de las ${horaTxt(saldo[0])} tiene ${clp(saldo[0].total_estimado-(saldo[0].abonado||0))} por cobrar.`:`${saldo.length} reservas de hoy tienen saldo por cobrar.`,"reservas","Ver");
@@ -2088,17 +2100,34 @@ function listaStock(datos){
   $("#bce").onclick=()=>{ STK.vista="cierre"; stock(); window.scrollTo(0,0); };
   filtroStock("#slis"); enlazarDemanda();
 }
+// Cierre del día, pensado para hacerlo rápido: arriba solo lo que se movió (producido, vendido o con
+// stock en 48 h), con lo que la app calcula ya escrito. Si cuadra, se guarda tal cual; si no, se corrige
+// con − y +. Lo demás queda en "Otros productos", vacío. Lo que quede vacío no se guarda.
 function cierreStock(datos){
-  const orden=[...datos].sort((a,b)=>(b.hay!==null)-(a.hay!==null) || (b.entra+b.sale>0)-(a.entra+a.sale>0) || a.p.nombre.localeCompare(b.p.nombre,"es"));
-  const fila=d=>`<div class="item cierre" data-n="${esc(norm(d.p.nombre))}"><div><label for="c_${d.p.id}">${esc(d.p.nombre)}</label><small>${d.hay===null?"Sin registros en 48 horas":`Debería haber ${esc(deberiaTxt(d))}`}</small></div><input id="c_${d.p.id}" data-p="${d.p.id}" type="number" inputmode="decimal" min="0" step="any" placeholder="${d.p.unidad_venta==="g"?"gramos":"unidades"}" aria-label="Quedó de ${esc(d.p.nombre)}"></div>`;
-  const grupo=(t,ds)=>ds.length?`<h3 class="grupo">${t}</h3>${ds.map(fila).join("")}`:"";
-  $("#main").innerHTML=`<div class="card"><button class="volver" id="scv" type="button">${ICO_VOLVER}<span>Volver al stock</span></button>
-  <h2>Cerrar el día</h2><p class="sub">Cuenta lo que quedó de cada producto y anótalo. Lo que dejes vacío no se guarda. Los productos por peso van en gramos.</p>
-  <label for="sb">Buscar producto</label><input id="sb" class="buscar" autocomplete="off" placeholder="Ej: Marraqueta" value="${esc(STK.buscar)}"></div>
-  <form class="card" id="fce" novalidate><div id="clis">${grupo("Elaborados",orden.filter(d=>d.p.tipo!=="reventa"))}${grupo("Reventa",orden.filter(d=>d.p.tipo==="reventa"))}<p class="sub hide" id="snada">No hay productos con ese nombre.</p></div>
-  <button class="btn" id="bcs" type="submit">Guardar cierre</button></form>`;
+  const usado=d=>d.hay!==null || d.entra+d.sale>0 || d.apartado>0;
+  const orden=[...datos].sort((a,b)=>(a.p.tipo==="reventa")-(b.p.tipo==="reventa") || a.p.nombre.localeCompare(b.p.nombre,"es"));
+  const movidos=orden.filter(usado), otros=orden.filter(d=>!usado(d));
+  const pre=d=>d.hay===null?"":String(Math.max(0,redondo3(d.hay)));
+  const ayuda=d=>d.hay===null?"Sin registros: cuéntalo":`La app calcula ${deberiaTxt(d)}`;
+  const fila=d=>{ const v=pre(d), n=esc(d.p.nombre);
+    return `<div class="item cierre" data-n="${esc(norm(d.p.nombre))}"><div><label for="c_${d.p.id}">${n}</label><small data-ay="${esc(ayuda(d))}">${esc(ayuda(d))}</small></div>
+    <div class="conta"><button type="button" data-m="-1" aria-label="Uno menos de ${n}">−</button><input id="c_${d.p.id}" data-p="${d.p.id}" data-pre="${v}" data-paso="${d.p.unidad_venta==="g"?100:1}" type="number" inputmode="decimal" min="0" step="any" placeholder="${d.p.unidad_venta==="g"?"g":""}" value="${v}" aria-label="Quedó de ${n}"><button type="button" data-m="1" aria-label="Uno más de ${n}">+</button></div></div>`; };
+  $("#main").innerHTML=`<div class="card"><button class="volver" id="scv" type="button">${ICO_VOLVER}<span>Volver</span></button>
+  <h2>Cerrar el día</h2><p class="sub">Mira lo que quedó en la vitrina. Ya está escrito lo que la app calcula: si cuadra, no toques nada. Si no, corrige con − y +. Al final, guarda.</p></div>
+  <form class="card" id="fce" novalidate><div id="clis">
+  ${movidos.length?`<h3 class="grupo">Lo que se movió hoy (${movidos.length})</h3>${movidos.map(fila).join("")}`:`<p class="sub">Hoy no hay producción ni ventas anotadas. Si quedó pan, búscalo en "Otros productos".</p>`}
+  ${otros.length?`<details class="opc" id="cotros"><summary><b>Otros productos (${otros.length})</b>${ICO.abajo}</summary><label for="sb">Buscar producto</label><input id="sb" class="buscar" autocomplete="off" placeholder="Ej: Marraqueta" value="">${otros.map(fila).join("")}<p class="sub hide" id="snada">No hay productos con ese nombre.</p></details>`:""}
+  </div><button class="btn" id="bcs" type="submit">Guardar cierre</button></form>`;
   $("#scv").onclick=()=>{ STK.vista="lista"; stock(); window.scrollTo(0,0); };
-  filtroStock("#clis");
+  if($("#sb")) $("#sb").oninput=()=>{ const q=norm($("#sb").value); let k=0;
+    document.querySelectorAll("#cotros .item").forEach(el=>{ const v=!q||el.dataset.n.includes(q); el.classList.toggle("hide",!v); if(v) k++; });
+    $("#snada").classList.toggle("hide",k>0); };
+  const marcar=x=>{ const it=x.closest(".item"), sm=it.querySelector("small"), cambio=x.value!==x.dataset.pre && x.dataset.pre!=="";
+    it.classList.toggle("cambio",cambio); sm.classList.toggle("cambio",cambio);
+    sm.textContent=cambio?`Corregido: la app calculaba ${x.dataset.pre}`:sm.dataset.ay; };
+  document.querySelectorAll("#clis input[data-p]").forEach(x=>x.oninput=()=>marcar(x));
+  document.querySelectorAll("#clis .conta button").forEach(b=>b.onclick=()=>{ const x=b.parentNode.querySelector("input"), paso=Number(x.dataset.paso)||1;
+    x.value=String(Math.max(0,redondo3((Number(x.value)||0)+Number(b.dataset.m)*paso))); marcar(x); });
   $("#fce").onsubmit=async e=>{ e.preventDefault();
     const filas=[...document.querySelectorAll("#clis input[data-p]")].filter(x=>x.value!=="").map(x=>{ const d=datos.find(y=>y.p.id===x.dataset.p);
       return { fecha:hoy(), producto_id:d.p.id, cantidad:Number(x.value), teorico:d.hay===null?null:redondo3(d.hay) }; });
